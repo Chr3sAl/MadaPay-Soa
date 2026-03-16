@@ -588,6 +588,11 @@ EN - English`,
     language: SupportedLanguage,
     quote: any,
   ) {
+    const quoteRateLabel = this.formatQuoteRateForDisplay(
+      quote.appliedRate,
+      language,
+    );
+
     const messages = {
       EN:
         `Quote Result:\n\n` +
@@ -595,7 +600,7 @@ EN - English`,
         `Fee MGA: ${quote.feeAmountMga}\n` +
         `Total to Pay MGA: ${quote.inputAmount}\n` +
         `Equivalent CNY: ${quote.destinationAmountCny}\n` +
-        `Rate: ${quote.appliedRate}\n\n` +
+        `Rate: ${quoteRateLabel}\n\n` +
         `Reply YES to continue or NO to cancel.\n` +
         `This quote expires in 20 minutes.`,
       FR:
@@ -604,7 +609,7 @@ EN - English`,
         `Frais MGA: ${quote.feeAmountMga}\n` +
         `Total à payer MGA: ${quote.inputAmount}\n` +
         `Équivalent CNY: ${quote.destinationAmountCny}\n` +
-        `Taux: ${quote.appliedRate}\n\n` +
+        `Taux: ${quoteRateLabel}\n\n` +
         `Répondez OUI pour continuer ou NON pour annuler.\n` +
         `Ce devis expire dans 20 minutes.`,
       MG:
@@ -613,7 +618,7 @@ EN - English`,
         `Saram-pandefasana MGA: ${quote.feeAmountMga}\n` +
         `Totaly aloa MGA: ${quote.inputAmount}\n` +
         `Mitovy amin'ny CNY: ${quote.destinationAmountCny}\n` +
-        `Taha: ${quote.appliedRate}\n\n` +
+        `Taha: ${quoteRateLabel}\n\n` +
         `Valio ENY raha hanohy na TSIA raha hanafoana.\n` +
         `Lany daty ao anatin'ny 20 minitra ity kajy ity.`,
     };
@@ -623,6 +628,26 @@ EN - English`,
       messages[language],
       this.getResetQuickReply(language),
     );
+  }
+
+  private formatQuoteRateForDisplay(
+    appliedRate: number,
+    language: SupportedLanguage,
+  ) {
+    if (!appliedRate || Number.isNaN(appliedRate)) {
+      return 'N/A';
+    }
+
+    const mgaPerCny = 1 / appliedRate;
+    const roundedMgaPerCny = Math.round(mgaPerCny).toLocaleString('en-US');
+
+    const labels: Record<SupportedLanguage, string> = {
+      EN: `1 Yuan (CNY) = ${roundedMgaPerCny} Ariary (MGA)`,
+      FR: `1 Yuan (CNY) = ${roundedMgaPerCny} Ariary (MGA)`,
+      MG: `1 Yuan (CNY) = ${roundedMgaPerCny} Ariary (MGA)`,
+    };
+
+    return labels[language];
   }
 
   private async sendLocalizedMessage(
