@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { AdminAuthGuard } from '../admin/admin-auth.guard';
 import { MessengerService } from './messenger.service';
 
 @Controller('webhook')
@@ -19,6 +20,7 @@ export class MessengerController {
     return this.messengerService.handleWebhook(body);
   }
 
+  @UseGuards(AdminAuthGuard)
   @Post('agent/resolve')
   async resolveAgentWorkflow(
     @Body()
