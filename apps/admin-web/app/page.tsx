@@ -1,6 +1,6 @@
 'use client';
 
-import { type CSSProperties, useCallback, useEffect, useMemo, useState } from 'react';
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 type Tx = {
   id: string;
@@ -29,7 +29,7 @@ type ApiListResponse = {
 type AuditLogItem = {
   at: string;
   actor: string;
-  action: 'RESOLVE_SUCCESS' | 'RESOLVE_FAILED';
+  action: 'RESOLVE_SUCCESS' | 'RESOLVE_FAILED' | 'UPDATE_EXCHANGE_RATE';
   transactionId: string;
   payload: Record<string, unknown>;
   result: Record<string, unknown>;
@@ -47,6 +47,8 @@ type ResolveBody = {
   result: 'SUCCESS' | 'FAILED';
   failureReason?: string;
 };
+
+type SidebarSection = 'Dashboard' | 'Transactions' | 'Customers' | 'Audit Logs' | 'Reports' | 'Settings';
 
 const API_BASE = process.env.NEXT_PUBLIC_BOT_API_URL || 'http://localhost:3000';
 const ADMIN_API_TOKEN = process.env.NEXT_PUBLIC_ADMIN_API_TOKEN || '';
@@ -75,6 +77,7 @@ function getStatusPillStyle(status: string): CSSProperties {
 
   if (status === 'SUCCESS') return { ...base, background: '#dcfce7', color: '#166534' };
   if (status === 'FAILED') return { ...base, background: '#fee2e2', color: '#991b1b' };
+  if (status === 'INFO') return { ...base, background: '#e0e7ff', color: '#3730a3' };
   if (RESOLVABLE_STATUSES.has(status)) {
     return { ...base, background: '#dbeafe', color: '#1d4ed8' };
   }
@@ -92,7 +95,7 @@ function cardStyle(): CSSProperties {
   };
 }
 
-function metricCard(title: string, value: string | number, hint: string, accent: string): JSX.Element {
+function metricCard(title: string, value: string | number, hint: string, accent: string) {
   return (
     <div
       style={{
@@ -134,12 +137,26 @@ export default function HomePage() {
   const [error, setError] = useState<string | null>(null);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [activeSection, setActiveSection] = useState<SidebarSection>('Dashboard');
+  const [visibleRows, setVisibleRows] = useState(25);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [exchangeRateInput, setExchangeRateInput] = useState('');
+  const [cnyToMgaInput, setCnyToMgaInput] = useState('');
+  const [savingRate, setSavingRate] = useState(false);
+  const [rateMessage, setRateMessage] = useState<string | null>(null);
+
+  const dashboardRef = useRef<HTMLElement | null>(null);
+  const transactionsRef = useRef<HTMLElement | null>(null);
+  const customersRef = useRef<HTMLElement | null>(null);
+  const auditLogsRef = useRef<HTMLElement | null>(null);
+  const reportsRef = useRef<HTMLElement | null>(null);
+  const settingsRef = useRef<HTMLElement | null>(null);
 
   const query = useMemo(() => {
     const p = new URLSearchParams();
     if (status) p.set('status', status);
     p.set('page', '1');
-    p.set('limit', '50');
+    p.set('limit', '200');
     return p.toString();
   }, [status]);
 
@@ -183,17 +200,38 @@ export default function HomePage() {
     setLogs(data.items || []);
   }, [authHeaders]);
 
+  const loadExchangeRate = useCallback(async () => {
+    const res = await fetch(`${API_BASE}/admin/exchange-rate`, {
+      cache: 'no-store',
+      headers: authHeaders,
+    });
+
+    if (!res.ok) {
+      const txt = await res.text();
+      throw new Error(`Failed to load exchange rate (${res.status}): ${txt}`);
+    }
+
+    const data: { rate: string | number } = await res.json();
+    const mgaToCny = Number(data.rate ?? 0);
+    setExchangeRateInput(String(mgaToCny));
+    if (mgaToCny > 0) {
+      setCnyToMgaInput((1 / mgaToCny).toFixed(2));
+    } else {
+      setCnyToMgaInput('');
+    }
+  }, [authHeaders]);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      await Promise.all([loadTransactions(), loadAuditLogs()]);
+      await Promise.all([loadTransactions(), loadAuditLogs(), loadExchangeRate()]);
     } catch (e: unknown) {
       setError(getErrorMessage(e));
     } finally {
       setLoading(false);
     }
-  }, [loadAuditLogs, loadTransactions]);
+  }, [loadAuditLogs, loadExchangeRate, loadTransactions]);
 
   useEffect(() => {
     const syncLayout = () => setIsCompact(window.innerWidth < 1200);
@@ -262,11 +300,171 @@ export default function HomePage() {
     }
   }
 
+  function escapeHtml(value: string | number | null | undefined): string {
+    return String(value ?? '')
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;')
+      .replaceAll("'", '&#39;');
+  }
+
+  function downloadTransactionsReport(range: 'weekly' | 'monthly' | 'yearly') {
+    const now = new Date();
+    const rangeStart = new Date(now);
+
+    if (range === 'weekly') rangeStart.setDate(now.getDate() - 7);
+    if (range === 'monthly') rangeStart.setMonth(now.getMonth() - 1);
+    if (range === 'yearly') rangeStart.setFullYear(now.getFullYear() - 1);
+
+    const selected = items.filter((tx) => new Date(tx.createdAt) >= rangeStart);
+    const tableRows = selected
+      .map(
+        (tx, index) => `<tr>
+          <td>${index + 1}</td>
+          <td>${escapeHtml(tx.id)}</td>
+          <td>${escapeHtml(tx.status)}</td>
+          <td>${escapeHtml(tx.transferId ?? '-')}</td>
+          <td>${escapeHtml(tx.totalToPayMga ?? '-')}</td>
+          <td>${escapeHtml(tx.destinationAmountCny ?? '-')}</td>
+          <td>${escapeHtml(tx.customer?.fullName ?? '-')}</td>
+          <td>${escapeHtml(tx.customer?.phone ?? '-')}</td>
+          <td>${escapeHtml(tx.customer?.messengerPsid ?? '-')}</td>
+          <td>${escapeHtml(tx.failureReason ?? '-')}</td>
+          <td>${escapeHtml(new Date(tx.createdAt).toLocaleString())}</td>
+        </tr>`,
+      )
+      .join('');
+
+    const htmlReport = `<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <style>
+      body { font-family: Arial, sans-serif; padding: 16px; }
+      h1 { color: #1d4ed8; margin-bottom: 0; }
+      .meta { margin-top: 6px; margin-bottom: 16px; color: #334155; font-size: 12px; }
+      table { border-collapse: collapse; width: 100%; }
+      th, td { border: 1px solid #cbd5e1; padding: 8px; font-size: 12px; }
+      th { background: #e2e8f0; font-weight: 700; }
+      tr:nth-child(even) { background: #f8fafc; }
+    </style>
+  </head>
+  <body>
+    <h1>MadaPay Transactions Report (${escapeHtml(range.toUpperCase())})</h1>
+    <div class="meta">
+      Generated: ${escapeHtml(now.toLocaleString())} <br />
+      Period start: ${escapeHtml(rangeStart.toLocaleString())} <br />
+      Total rows: ${selected.length}
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Transaction ID</th>
+          <th>Status</th>
+          <th>Transfer ID</th>
+          <th>Total MGA</th>
+          <th>Destination CNY</th>
+          <th>Customer Name</th>
+          <th>Phone</th>
+          <th>Messenger PSID</th>
+          <th>Failure Reason</th>
+          <th>Created</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${tableRows || '<tr><td colspan="11">No transactions for selected range.</td></tr>'}
+      </tbody>
+    </table>
+  </body>
+</html>`;
+
+    const blob = new Blob([htmlReport], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `madapay-transactions-${range}-${now.toISOString().slice(0, 10)}.xls`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function handleSidebarClick(section: SidebarSection) {
+    setActiveSection(section);
+
+    const sectionRefMap: Record<SidebarSection, { current: HTMLElement | null }> = {
+      Dashboard: dashboardRef,
+      Transactions: transactionsRef,
+      Customers: customersRef,
+      'Audit Logs': auditLogsRef,
+      Reports: reportsRef,
+      Settings: settingsRef,
+    };
+
+    sectionRefMap[section].current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  async function updateExchangeRate() {
+    const cnyToMga = Number(cnyToMgaInput);
+    if (!Number.isFinite(cnyToMga) || cnyToMga <= 0) {
+      setRateMessage('1 CNY to MGA must be a positive number.');
+      return;
+    }
+    const next = 1 / cnyToMga;
+
+    setSavingRate(true);
+    setRateMessage(null);
+    setError(null);
+
+    try {
+      const res = await fetch(`${API_BASE}/admin/exchange-rate`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authHeaders || {}),
+          'x-admin-user': ADMIN_USER,
+        },
+        body: JSON.stringify({ rate: next }),
+      });
+
+      if (!res.ok) {
+        const txt = await res.text();
+        throw new Error(`Failed to update exchange rate (${res.status}): ${txt}`);
+      }
+
+      setRateMessage('Exchange rate updated successfully.');
+      await load();
+    } catch (e: unknown) {
+      const message = getErrorMessage(e);
+      setRateMessage(message);
+      setError(message);
+    } finally {
+      setSavingRate(false);
+    }
+  }
+
   const pendingCount = items.filter((tx) => RESOLVABLE_STATUSES.has(tx.status)).length;
   const successCount = items.filter((tx) => tx.status === 'SUCCESS').length;
   const failedCount = items.filter((tx) => tx.status === 'FAILED').length;
 
-  const latest = items.slice(0, 8);
+  const totalPages = Math.max(1, Math.ceil(items.length / visibleRows));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIndex = (safePage - 1) * visibleRows;
+  const endIndex = startIndex + visibleRows;
+  const visibleTransactions = items.slice(startIndex, endIndex);
+  const uniqueCustomers = useMemo(() => {
+    const customerMap = new Map<string, Tx['customer']>();
+
+    items.forEach((tx) => {
+      const key = tx.customer?.messengerPsid || tx.customer?.phone || tx.customer?.fullName;
+      if (!key || !tx.customer) return;
+      if (!customerMap.has(key)) customerMap.set(key, tx.customer);
+    });
+
+    return [...customerMap.values()];
+  }, [items]);
 
   return (
     <main
@@ -295,25 +493,31 @@ export default function HomePage() {
               'Audit Logs',
               'Reports',
               'Settings',
-            ].map((item, idx) => (
-              <div
+            ].map((item) => (
+              <button
                 key={item}
+                onClick={() => handleSidebarClick(item as SidebarSection)}
                 style={{
+                  border: 0,
+                  width: '100%',
+                  textAlign: 'left',
                   padding: '10px 12px',
                   borderRadius: 10,
                   marginBottom: 6,
-                  background: idx === 0 ? '#e0e7ff' : 'transparent',
-                  color: idx === 0 ? '#1e3a8a' : '#475569',
-                  fontWeight: idx === 0 ? 700 : 500,
+                  background: activeSection === item ? '#e0e7ff' : 'transparent',
+                  color: activeSection === item ? '#1e3a8a' : '#475569',
+                  fontWeight: activeSection === item ? 700 : 500,
+                  cursor: 'pointer',
                 }}
               >
                 {item}
-              </div>
+              </button>
             ))}
           </aside>
 
           <section style={{ display: 'grid', gap: 14 }}>
             <header
+              ref={dashboardRef}
               style={{
                 ...cardStyle(),
                 padding: 14,
@@ -374,14 +578,17 @@ export default function HomePage() {
               {metricCard('Failed', failedCount, 'rejected', '#fca5a5')}
             </section>
 
-            <section style={{ ...cardStyle(), padding: 14 }}>
+            <section ref={transactionsRef} style={{ ...cardStyle(), padding: 14 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
                 <h2 style={{ margin: 0 }}>Transaction Summary</h2>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                   <label style={{ fontSize: 12, color: '#64748b' }}>Filter:</label>
                   <select
                     value={status}
-                    onChange={(e) => setStatus(e.target.value)}
+                    onChange={(e) => {
+                      setStatus(e.target.value);
+                      setCurrentPage(1);
+                    }}
                     style={{ border: '1px solid #cbd5e1', borderRadius: 8, padding: '6px 10px' }}
                   >
                     <option value="">ALL</option>
@@ -392,7 +599,24 @@ export default function HomePage() {
                     <option value="SUCCESS">SUCCESS</option>
                     <option value="FAILED">FAILED</option>
                   </select>
+                  <label style={{ fontSize: 12, color: '#64748b', marginLeft: 8 }}>Rows:</label>
+                  <select
+                    value={visibleRows}
+                    onChange={(e) => {
+                      setVisibleRows(Number(e.target.value));
+                      setCurrentPage(1);
+                    }}
+                    style={{ border: '1px solid #cbd5e1', borderRadius: 8, padding: '6px 10px' }}
+                  >
+                    <option value={25}>25</option>
+                    <option value={50}>50</option>
+                    <option value={100}>100</option>
+                    <option value={200}>200</option>
+                  </select>
                 </div>
+              </div>
+              <div style={{ marginTop: 8, fontSize: 12, color: '#64748b' }}>
+                Showing {items.length === 0 ? 0 : startIndex + 1}-{Math.min(endIndex, items.length)} of {items.length} transactions
               </div>
 
               {error && (
@@ -426,7 +650,7 @@ export default function HomePage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {latest.map((tx) => {
+                      {visibleTransactions.map((tx) => {
                         const canResolve = RESOLVABLE_STATUSES.has(tx.status);
                         const busy = actionLoadingId === tx.id;
 
@@ -487,7 +711,7 @@ export default function HomePage() {
                           </tr>
                         );
                       })}
-                      {latest.length === 0 && !loading && (
+                      {visibleTransactions.length === 0 && !loading && (
                         <tr>
                           <td colSpan={8} style={{ textAlign: 'center', padding: 20, color: '#64748b' }}>
                             No transactions found.
@@ -512,7 +736,15 @@ export default function HomePage() {
                         }}
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                          <span style={getStatusPillStyle(log.action === 'RESOLVE_SUCCESS' ? 'SUCCESS' : 'FAILED')}>
+                          <span
+                            style={getStatusPillStyle(
+                              log.action === 'RESOLVE_SUCCESS'
+                                ? 'SUCCESS'
+                                : log.action === 'UPDATE_EXCHANGE_RATE'
+                                  ? 'INFO'
+                                  : 'FAILED',
+                            )}
+                          >
                             {log.action}
                           </span>
                           <span style={{ fontSize: 11, color: '#64748b' }}>
@@ -531,9 +763,59 @@ export default function HomePage() {
                   </div>
                 </div>
               </div>
+              <div style={{ marginTop: 12, display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  disabled={safePage === 1}
+                  style={{ border: '1px solid #cbd5e1', borderRadius: 8, padding: '6px 10px', cursor: safePage === 1 ? 'not-allowed' : 'pointer' }}
+                >
+                  Previous
+                </button>
+                <span style={{ alignSelf: 'center', fontSize: 12, color: '#475569' }}>
+                  Page {safePage} / {totalPages}
+                </span>
+                <button
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={safePage === totalPages}
+                  style={{ border: '1px solid #cbd5e1', borderRadius: 8, padding: '6px 10px', cursor: safePage === totalPages ? 'not-allowed' : 'pointer' }}
+                >
+                  Next
+                </button>
+              </div>
             </section>
 
-            <section style={{ ...cardStyle(), padding: 14 }}>
+            <section ref={customersRef} style={{ ...cardStyle(), padding: 14 }}>
+              <h2 style={{ margin: '0 0 10px' }}>Customers</h2>
+              <div style={{ overflowX: 'auto' }}>
+                <table width="100%" cellPadding={10} style={{ borderCollapse: 'collapse', minWidth: 680 }}>
+                  <thead>
+                    <tr style={{ textAlign: 'left', borderBottom: '1px solid #e2e8f0', color: '#334155' }}>
+                      <th>Name</th>
+                      <th>Phone</th>
+                      <th>Messenger PSID</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {uniqueCustomers.map((customer, idx) => (
+                      <tr key={`${customer?.messengerPsid || customer?.phone || customer?.fullName}-${idx}`} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                        <td>{customer?.fullName || '-'}</td>
+                        <td>{customer?.phone || '-'}</td>
+                        <td>{customer?.messengerPsid || '-'}</td>
+                      </tr>
+                    ))}
+                    {uniqueCustomers.length === 0 && (
+                      <tr>
+                        <td colSpan={3} style={{ textAlign: 'center', padding: 20, color: '#64748b' }}>
+                          No customer records loaded.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section ref={auditLogsRef} style={{ ...cardStyle(), padding: 14 }}>
               <h2 style={{ margin: '0 0 10px' }}>All Audit Logs</h2>
               <div style={{ overflowX: 'auto' }}>
                 <table width="100%" cellPadding={10} style={{ borderCollapse: 'collapse', minWidth: 680 }}>
@@ -553,7 +835,11 @@ export default function HomePage() {
                         <td>
                           <span
                             style={getStatusPillStyle(
-                              log.action === 'RESOLVE_SUCCESS' ? 'SUCCESS' : 'FAILED',
+                              log.action === 'RESOLVE_SUCCESS'
+                                ? 'SUCCESS'
+                                : log.action === 'UPDATE_EXCHANGE_RATE'
+                                  ? 'INFO'
+                                  : 'FAILED',
                             )}
                           >
                             {log.action}
@@ -571,6 +857,85 @@ export default function HomePage() {
                     )}
                   </tbody>
                 </table>
+              </div>
+            </section>
+
+            <section ref={reportsRef} style={{ ...cardStyle(), padding: 14 }}>
+              <h2 style={{ margin: '0 0 10px' }}>Reports</h2>
+              <p style={{ margin: '0 0 12px', color: '#64748b', fontSize: 13 }}>
+                Export transaction reports for Excel. Download starts immediately.
+              </p>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <button
+                  onClick={() => downloadTransactionsReport('weekly')}
+                  style={{ border: 0, borderRadius: 8, padding: '8px 12px', background: '#0ea5e9', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  Export Weekly
+                </button>
+                <button
+                  onClick={() => downloadTransactionsReport('monthly')}
+                  style={{ border: 0, borderRadius: 8, padding: '8px 12px', background: '#2563eb', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  Export Monthly
+                </button>
+                <button
+                  onClick={() => downloadTransactionsReport('yearly')}
+                  style={{ border: 0, borderRadius: 8, padding: '8px 12px', background: '#1d4ed8', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  Export Yearly
+                </button>
+              </div>
+            </section>
+
+            <section ref={settingsRef} style={{ ...cardStyle(), padding: 14 }}>
+              <h2 style={{ margin: '0 0 8px' }}>Settings</h2>
+              <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>
+                Connected API base: <strong>{API_BASE}</strong>
+              </p>
+              <div style={{ marginTop: 14, display: 'grid', gap: 8, maxWidth: 420 }}>
+                <label style={{ fontSize: 12, color: '#334155', fontWeight: 600 }}>
+                  Exchange Rate (1 CNY → MGA)
+                </label>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={cnyToMgaInput}
+                    onChange={(e) => setCnyToMgaInput(e.target.value)}
+                    style={{
+                      flex: 1,
+                      border: '1px solid #cbd5e1',
+                      borderRadius: 8,
+                      padding: '8px 10px',
+                      fontSize: 14,
+                    }}
+                  />
+                  <button
+                    onClick={updateExchangeRate}
+                    disabled={savingRate}
+                    style={{
+                      border: 0,
+                      borderRadius: 8,
+                      padding: '8px 12px',
+                      background: '#2563eb',
+                      color: '#fff',
+                      fontWeight: 700,
+                      cursor: savingRate ? 'not-allowed' : 'pointer',
+                      opacity: savingRate ? 0.7 : 1,
+                    }}
+                  >
+                    {savingRate ? 'Saving...' : 'Update Rate'}
+                  </button>
+                </div>
+                {rateMessage && (
+                  <div style={{ fontSize: 12, color: '#334155', background: '#e2e8f0', padding: '8px 10px', borderRadius: 8 }}>
+                    {rateMessage}
+                  </div>
+                )}
+                <div style={{ fontSize: 12, color: '#64748b' }}>
+                  Stored internally as MGA → CNY: <strong>{exchangeRateInput || '-'}</strong>
+                </div>
               </div>
             </section>
           </section>

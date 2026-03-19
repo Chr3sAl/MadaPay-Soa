@@ -75,4 +75,37 @@ export class AdminController {
   async getAuditLogs(@Query('limit') limit?: string) {
     return this.adminService.readAuditLogs(limit ? Number(limit) : 50);
   }
+
+  @Get('exchange-rate')
+  async getActiveExchangeRate() {
+    return this.adminService.getActiveExchangeRate();
+  }
+
+  @Post('exchange-rate')
+  async updateActiveExchangeRate(
+    @Body()
+    body: {
+      rate: number;
+    },
+    @Headers('x-admin-user') adminUser?: string,
+  ) {
+    const updated = await this.adminService.updateActiveExchangeRate(
+      Number(body.rate),
+    );
+
+    await this.adminService.writeAuditLog({
+      actor: adminUser || 'unknown-admin',
+      action: 'UPDATE_EXCHANGE_RATE',
+      transactionId: 'exchange-rate',
+      payload: {
+        rate: body.rate,
+      },
+      result: {
+        id: updated.id,
+        rate: updated.rate,
+      },
+    });
+
+    return updated;
+  }
 }

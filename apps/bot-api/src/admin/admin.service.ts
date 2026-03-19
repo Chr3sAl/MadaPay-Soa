@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { TransactionStatus } from '@prisma/client';
 import { promises as fs } from 'fs';
 import { join } from 'path';
@@ -7,7 +11,7 @@ import { PrismaService } from '../db/prisma.service';
 type AuditLogRecord = {
   at: string;
   actor: string;
-  action: 'RESOLVE_SUCCESS' | 'RESOLVE_FAILED';
+  action: 'RESOLVE_SUCCESS' | 'RESOLVE_FAILED' | 'UPDATE_EXCHANGE_RATE';
   transactionId: string;
   payload: Record<string, unknown>;
   result: Record<string, unknown>;
@@ -19,9 +23,13 @@ export class AdminService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  async listTransactions(input: { status?: string; page?: number; limit?: number }) {
+  async listTransactions(input: {
+    status?: string;
+    page?: number;
+    limit?: number;
+  }) {
     const page = Math.max(1, Number(input.page || 1));
-    const limit = Math.min(100, Math.max(1, Number(input.limit || 20)));
+    const limit = Math.min(200, Math.max(1, Number(input.limit || 20)));
     const skip = (page - 1) * limit;
 
     const status = this.toTransactionStatus(input.status);
@@ -79,7 +87,7 @@ export class AdminService {
 
   async writeAuditLog(entry: {
     actor: string;
-    action: 'RESOLVE_SUCCESS' | 'RESOLVE_FAILED';
+    action: 'RESOLVE_SUCCESS' | 'RESOLVE_FAILED' | 'UPDATE_EXCHANGE_RATE';
     transactionId: string;
     payload: Record<string, unknown>;
     result: Record<string, unknown>;
@@ -128,6 +136,65 @@ export class AdminService {
         items: [],
       };
     }
+  }
+
+  async getActiveExchangeRate() {
+    const rate = await this.prisma.exchangeRate.findFirst({
+      where: {
+        from: 'MGA',
+        to: 'CNY',
+        isActive: true,
+      },
+      orderBy: {
+        createdAt: 'desc',
+      },
+    });
+
+    if (!rate) {
+      throw new NotFoundException('Active exchange rate not found');
+    }
+
+    return rate;
+  }
+
+  async updateActiveExchangeRate(nextRate: number) {
+    const normalizedRate = Number(nextRate);
+
+    if (!Number.isFinite(normalizedRate) || normalizedRate <= 0) {
+      throw new BadRequestException('Rate must be a positive number');
+    }
+
+    const existing = await this.prisma.exchangeRate.findFirst({
+      where: {
+        from: 'MGA',
+        to: 'CNY',
+        isActive: true,
+      },
+      orderBy: {
+        createdAt: 'desc',
+      },
+    });
+
+    if (existing) {
+      return this.prisma.exchangeRate.update({
+        where: { id: existing.id },
+        data: {
+          rate: normalizedRate.toFixed(6),
+          startsAt: new Date(),
+        },
+      });
+    }
+
+    return this.prisma.exchangeRate.create({
+      data: {
+        id: `fx_mga_cny_${Date.now()}`,
+        from: 'MGA',
+        to: 'CNY',
+        rate: normalizedRate.toFixed(6),
+        isActive: true,
+        startsAt: new Date(),
+      },
+    });
   }
 
   private toTransactionStatus(status?: string): TransactionStatus | undefined {

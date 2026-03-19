@@ -261,7 +261,7 @@ export class MessengerService {
       },
     });
 
-    await this.sendLocalizedMessage(senderId, language, 'ask_amount');
+    await this.sendLocalizedMessage(senderId, language, 'greeting');
   }
 
   private async handleAmountInput(
@@ -270,6 +270,14 @@ export class MessengerService {
     session: any,
   ) {
     const language = (session.language as SupportedLanguage) || 'EN';
+    const normalized = text.trim().toUpperCase();
+
+    if (['RATE', 'ASK_RATE', 'GET_RATE', 'TAUX', 'TAHA'].includes(normalized)) {
+      await this.sendCurrentRateMessage(senderId, language);
+      await this.sendLocalizedMessage(senderId, language, 'ask_amount');
+      return;
+    }
+
     const amount = Number(text.replace(/[^0-9.]/g, ''));
 
     if (!amount || Number.isNaN(amount)) {
@@ -278,9 +286,14 @@ export class MessengerService {
     }
 
     const quote = await this.quotesService.createQuote({
-      mode: 'MGA_TOTAL_INCLUDING_FEE',
+      mode: 'CNY_TARGET_EXACT',
       amount,
     });
+    const roundedTargetCny = Math.ceil(quote.destinationAmountCny);
+    const roundedMgaPerCny = Math.round(1 / quote.appliedRate);
+    const roundedExchangeableMga = roundedTargetCny * roundedMgaPerCny;
+    const roundedFeeMga = Math.ceil(quote.feeAmountMga);
+    const totalToPayMga = roundedExchangeableMga + roundedFeeMga;
 
     const expiresAt = new Date(Date.now() + 20 * 60 * 1000);
 
@@ -288,15 +301,21 @@ export class MessengerService {
       where: { messengerPsid: senderId },
       data: {
         step: 'CONFIRM_QUOTE',
-        amountMga: quote.inputAmount,
-        feeAmountMga: quote.feeAmountMga,
-        cnyAmount: quote.destinationAmountCny,
+        amountMga: totalToPayMga,
+        feeAmountMga: roundedFeeMga,
+        cnyAmount: roundedTargetCny,
         quoteRate: quote.appliedRate,
         expiresAt,
       },
     });
 
-    await this.sendQuoteMessage(senderId, language, quote);
+    await this.sendQuoteMessage(senderId, language, {
+      ...quote,
+      destinationAmountCny: roundedTargetCny,
+      exchangeableMga: roundedExchangeableMga,
+      feeAmountMga: roundedFeeMga,
+      totalToPayMga,
+    });
   }
 
   private async handleQuoteConfirmation(
@@ -473,7 +492,7 @@ export class MessengerService {
     await this.prisma.transaction.create({
       data: {
         customerId: customer.id,
-        quoteMode: 'MGA_TOTAL_INCLUDING_FEE',
+        quoteMode: 'CNY_TARGET_EXACT',
         inputAmount,
         inputCurrency: 'MGA',
         exchangeableMga,
@@ -586,7 +605,7 @@ EN - English`,
   private async sendQuoteMessage(
     senderId: string,
     language: SupportedLanguage,
-    quote: any,
+    quote: any & { totalToPayMga: number },
   ) {
     const quoteRateLabel = this.formatQuoteRateForDisplay(
       quote.appliedRate,
@@ -595,30 +614,24 @@ EN - English`,
 
     const messages = {
       EN:
-        `Quote Result:\n\n` +
-        `Input MGA: ${quote.inputAmount}\n` +
-        `Fee MGA: ${quote.feeAmountMga}\n` +
-        `Total to Pay MGA: ${quote.inputAmount}\n` +
-        `Equivalent CNY: ${quote.destinationAmountCny}\n` +
-        `Rate: ${quoteRateLabel}\n\n` +
+        `☑️ ${quote.destinationAmountCny} Yuan is equivalent to ${quote.exchangeableMga.toLocaleString('en-US')} Ariary.\n` +
+        `☑️ Mvola transfer fee is ${quote.feeAmountMga.toLocaleString('en-US')} Ariary.\n` +
+        `☑️ Total amount to transfer is ${quote.totalToPayMga.toLocaleString('en-US')} Ariary.\n` +
+        `☑️ Rate: ${quoteRateLabel}\n\n` +
         `Reply YES to continue or NO to cancel.\n` +
         `This quote expires in 20 minutes.`,
       FR:
-        `Résultat du devis:\n\n` +
-        `Montant MGA: ${quote.inputAmount}\n` +
-        `Frais MGA: ${quote.feeAmountMga}\n` +
-        `Total à payer MGA: ${quote.inputAmount}\n` +
-        `Équivalent CNY: ${quote.destinationAmountCny}\n` +
-        `Taux: ${quoteRateLabel}\n\n` +
+        `☑️ Le montant de ${quote.destinationAmountCny} Yuan correspond à ${quote.exchangeableMga.toLocaleString('fr-FR')} Ariary.\n` +
+        `☑️ Les frais de transfert Mvola sont de ${quote.feeAmountMga.toLocaleString('fr-FR')} Ariary.\n` +
+        `☑️ Le montant total à transférer est de ${quote.totalToPayMga.toLocaleString('fr-FR')} Ariary.\n` +
+        `☑️ Taux: ${quoteRateLabel}\n\n` +
         `Répondez OUI pour continuer ou NON pour annuler.\n` +
         `Ce devis expire dans 20 minutes.`,
       MG:
-        `Vokatry ny kajy:\n\n` +
-        `Vola MGA: ${quote.inputAmount}\n` +
-        `Saram-pandefasana MGA: ${quote.feeAmountMga}\n` +
-        `Totaly aloa MGA: ${quote.inputAmount}\n` +
-        `Mitovy amin'ny CNY: ${quote.destinationAmountCny}\n` +
-        `Taha: ${quoteRateLabel}\n\n` +
+        `☑️ Ny ${quote.destinationAmountCny} Yuan dia mitovy amin'ny ${quote.exchangeableMga.toLocaleString('fr-FR')} Ariary.\n` +
+        `☑️ Ny saram-pandefasana Mvola dia ${quote.feeAmountMga.toLocaleString('fr-FR')} Ariary.\n` +
+        `☑️ Ny totaly halefa dia ${quote.totalToPayMga.toLocaleString('fr-FR')} Ariary.\n` +
+        `☑️ Taha: ${quoteRateLabel}\n\n` +
         `Valio ENY raha hanohy na TSIA raha hanafoana.\n` +
         `Lany daty ao anatin'ny 20 minitra ity kajy ity.`,
     };
@@ -642,9 +655,9 @@ EN - English`,
     const roundedMgaPerCny = Math.round(mgaPerCny).toLocaleString('en-US');
 
     const labels: Record<SupportedLanguage, string> = {
-      EN: `1 Yuan (CNY) = ${roundedMgaPerCny} Ariary (MGA)`,
-      FR: `1 Yuan (CNY) = ${roundedMgaPerCny} Ariary (MGA)`,
-      MG: `1 Yuan (CNY) = ${roundedMgaPerCny} Ariary (MGA)`,
+      EN: `1 Yuan = ${roundedMgaPerCny} Ariary`,
+      FR: `1 Yuan = ${roundedMgaPerCny} Ariary`,
+      MG: `1 Yuan = ${roundedMgaPerCny} Ariary`,
     };
 
     return labels[language];
@@ -654,6 +667,7 @@ EN - English`,
     senderId: string,
     language: SupportedLanguage,
     key:
+      | 'greeting'
       | 'ask_amount'
       | 'invalid_amount'
       | 'confirm_help'
@@ -676,8 +690,10 @@ EN - English`,
 
     const messages: Record<SupportedLanguage, Record<string, string>> = {
       EN: {
-        ask_amount: 'Please send the amount in Ariary. Example: 220000',
-        invalid_amount: 'Please send a valid MGA amount. Example: 220000',
+        greeting: 'Hello 👋 Tap the button below to ask for today’s rate.',
+        ask_amount:
+          'How much do you want to receive in Yuan? You can tap a button or type any amount.',
+        invalid_amount: 'Please send a valid CNY amount.',
         confirm_help: 'Please reply YES to continue or NO to cancel.',
         ask_qr: 'Please send a valid Alipay or WeChat Pay QR code image.',
         expired: 'Your quote has expired. Please send a new amount in Ariary.',
@@ -687,22 +703,25 @@ EN - English`,
         transfer_number: `QR received ✅
 Please transfer the funds to this Mobile Money number: ${mobileMoneyNumber}`,
         ask_transfer_id:
-          'After payment, please send your Mobile Money transfer ID here (example: MM123456).',
+          'After payment, please send your Mobile Money transfer ID here.',
         invalid_transfer_id:
-          'Please send a valid transfer ID using letters/numbers only (minimum 4 characters).',
+          'Please send a valid transfer ID using letters/numbers only.',
         transfer_id_received:
-          'Transfer ID received ✅. Thank you! We are now connecting you to a human agent for final verification.',
+          'Transfer ID received ✅.',
         waiting_transfer_id_text_only:
           'Please send your transfer ID as text (not an image).',
         handoff_notice:
-          'Your chat has been handed to a human agent. They will continue with you shortly.',
+          'We are currently sending your payment. Please be patient.',
         unexpected_image:
           'Image received. Please follow the current step or send START to restart.',
       },
       FR: {
-        ask_amount: 'Veuillez envoyer le montant en Ariary. Exemple: 220000',
+        greeting:
+          'Bonjour 👋 Appuyez sur le bouton ci-dessous pour demander le taux du jour.',
+        ask_amount:
+          'Combien voulez-vous recevoir en Yuan? Vous pouvez appuyer sur un bouton ou saisir un montant.',
         invalid_amount:
-          'Veuillez envoyer un montant MGA valide. Exemple: 220000',
+          'Veuillez envoyer un montant CNY valide.',
         confirm_help: 'Répondez OUI pour continuer ou NON pour annuler.',
         ask_qr:
           'Veuillez envoyer une image valide du QR code Alipay ou WeChat Pay.',
@@ -715,21 +734,25 @@ Please transfer the funds to this Mobile Money number: ${mobileMoneyNumber}`,
         transfer_number: `QR reçu ✅
 Veuillez transférer les fonds vers ce numéro Mobile Money : ${mobileMoneyNumber}`,
         ask_transfer_id:
-          'Après le paiement, veuillez envoyer votre ID de transfert Mobile Money ici (exemple : MM123456).',
+          'Après le paiement, veuillez envoyer votre transfert ID Mobile Money ici.',
         invalid_transfer_id:
-          'Veuillez envoyer un ID de transfert valide avec lettres/chiffres uniquement (minimum 4 caractères).',
+          'Veuillez envoyer un ID de transfert valide avec lettres/chiffres uniquement.',
         transfer_id_received:
-          'ID de transfert reçu ✅. Merci ! Nous vous connectons maintenant à un agent humain pour la vérification finale.',
+          'ID de transfert reçu ✅. Merci Beaucoup! ',
         waiting_transfer_id_text_only:
           'Veuillez envoyer votre ID de transfert en texte (pas une image).',
         handoff_notice:
-          'Votre conversation est transférée à un agent humain. Il vous répondra sous peu.',
+          'Nous envoyons actuellement votre paiement. Merci de patienter.',
         unexpected_image:
           "Image reçue. Veuillez suivre l'étape en cours ou envoyer START pour recommencer.",
       },
       MG: {
-        ask_amount: 'Alefaso ny vola amin’ny Ariary. Ohatra: 220000',
-        invalid_amount: 'Alefaso azafady ny vola MGA marina. Ohatra: 220000',
+        greeting:
+          'Salama 👋 Tsindrio ny bokotra eto ambany raha hangataka ny tahan’ny androany.',
+        ask_amount:
+          'Ohatrinona ny Yuan tianao horaisina? Afaka misafidy bokotra ianao na manoratra vola hafa.',
+        invalid_amount:
+          'Alefaso azafady ny vola CNY marina.',
         confirm_help: 'Valio ENY raha hanohy na TSIA raha hanafoana.',
         ask_qr: 'Alefaso azafady ny sary QR code Alipay na WeChat Pay marina.',
         expired: 'Lany daty ny kajinao. Alefaso vola vaovao amin’ny Ariary.',
@@ -739,25 +762,27 @@ Veuillez transférer les fonds vers ce numéro Mobile Money : ${mobileMoneyNumbe
         transfer_number: `Voaray ny QR ✅
 Alefaso amin'ity laharana Mobile Money ity ny vola: ${mobileMoneyNumber}`,
         ask_transfer_id:
-          'Rehefa avy mandoa dia alefaso eto ny ID transfert Mobile Money (ohatra: MM123456).',
+          'Rehefa avy mandoa dia alefaso eto ny transfert ID Mobile Money.',
         invalid_transfer_id:
-          'Alefaso azafady ID transfert marina misy litera/isa ihany (farafahakeliny 4 tarehintsoratra).',
-        transfer_id_received:
-          "Voaray ny ID transfert ✅. Misaotra! Ampifandraisinay amin'ny mpiasa tena izy ianao ho an'ny fanamarinana farany.",
+          'Alefaso azafady transfert ID marina.',
+        transfer_id_received: 'Voaray ny ID transfert ✅. Misaotra betsaka! ',
         waiting_transfer_id_text_only:
           "Alefaso amin'ny soratra ny ID transfert (fa tsy sary).",
         handoff_notice:
-          "Nafindra amin'ny mpiasa tena izy ny resaka. Hamaly anao tsy ho ela izy.",
+          'Eo ampikarakarana ny fandoavana anao izay. Mba miandrasa kely azafady.',
         unexpected_image:
           'Voaray ny sary. Araho azafady ny dingana ankehitriny na alefaso START hanombohana indray.',
       },
     };
 
-    await this.sendTextMessage(
-      senderId,
-      messages[language][key],
-      this.getResetQuickReply(language),
-    );
+    const quickReplies =
+      key === 'greeting'
+        ? this.getAskRateQuickReply(language)
+        : key === 'ask_amount'
+          ? this.getAmountQuickReplies(language)
+          : this.getResetQuickReply(language);
+
+    await this.sendTextMessage(senderId, messages[language][key], quickReplies);
   }
 
   private async getCustomerLanguage(
@@ -809,6 +834,63 @@ Alefaso amin'ity laharana Mobile Money ity ny vola: ${mobileMoneyNumber}`,
         title: resetLabels[language],
         payload: 'START',
       },
+    ];
+  }
+
+  private getAskRateQuickReply(language: SupportedLanguage) {
+    const askRateLabels: Record<SupportedLanguage, string> = {
+      EN: 'Ask rate',
+      FR: 'Demander le taux',
+      MG: 'Hangataka taha',
+    };
+
+    return [
+      {
+        content_type: 'text' as const,
+        title: askRateLabels[language],
+        payload: 'RATE',
+      },
+      ...this.getResetQuickReply(language),
+    ];
+  }
+
+  private async sendCurrentRateMessage(
+    senderId: string,
+    language: SupportedLanguage,
+  ) {
+    const rate = await this.prisma.exchangeRate.findFirst({
+      where: {
+        from: 'MGA',
+        to: 'CNY',
+        isActive: true,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (!rate) {
+      return;
+    }
+
+    const rateLabel = this.formatQuoteRateForDisplay(Number(rate.rate), language);
+
+    const messages: Record<SupportedLanguage, string> = {
+      EN: `Today’s rate: ${rateLabel}`,
+      FR: `Taux du jour : ${rateLabel}`,
+      MG: `Tahan’ny androany: ${rateLabel}`,
+    };
+
+    await this.sendTextMessage(senderId, messages[language]);
+  }
+
+  private getAmountQuickReplies(language: SupportedLanguage) {
+    const amountReplies = [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000];
+    return [
+      ...amountReplies.map((amount) => ({
+        content_type: 'text' as const,
+        title: String(amount),
+        payload: String(amount),
+      })),
+      ...this.getResetQuickReply(language),
     ];
   }
 
