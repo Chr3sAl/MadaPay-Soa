@@ -10,6 +10,8 @@ import {
 } from '@nestjs/common';
 import { MessengerService } from '../messenger/messenger.service';
 import { AdminAuthGuard } from './admin-auth.guard';
+import { ResolveTransactionDto } from './dto/resolve-transaction.dto';
+import { UpdateExchangeRateDto } from './dto/update-exchange-rate.dto';
 import { AdminService } from './admin.service';
 
 @UseGuards(AdminAuthGuard)
@@ -41,14 +43,7 @@ export class AdminController {
   @Post('transactions/:id/resolve')
   async resolveTransaction(
     @Param('id') transactionId: string,
-    @Body()
-    body: {
-      transferIdVerified: boolean;
-      amountVerified: boolean;
-      payoutSent: boolean;
-      result: 'SUCCESS' | 'FAILED';
-      failureReason?: string;
-    },
+    @Body() body: ResolveTransactionDto,
     @Headers('x-admin-user') adminUser?: string,
   ) {
     const result = await this.messengerService.resolveAgentWorkflow({
@@ -83,15 +78,10 @@ export class AdminController {
 
   @Post('exchange-rate')
   async updateActiveExchangeRate(
-    @Body()
-    body: {
-      rate: number;
-    },
+    @Body() body: UpdateExchangeRateDto,
     @Headers('x-admin-user') adminUser?: string,
   ) {
-    const updated = await this.adminService.updateActiveExchangeRate(
-      Number(body.rate),
-    );
+    const updated = await this.adminService.updateActiveExchangeRate(body.rate);
 
     await this.adminService.writeAuditLog({
       actor: adminUser || 'unknown-admin',

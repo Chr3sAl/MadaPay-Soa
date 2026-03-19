@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { AdminAuthGuard } from '../admin/admin-auth.guard';
+import { ResolveAgentWorkflowDto } from './dto/resolve-agent-workflow.dto';
 import { MessengerService } from './messenger.service';
 
 @Controller('webhook')
@@ -22,17 +23,7 @@ export class MessengerController {
 
   @UseGuards(AdminAuthGuard)
   @Post('agent/resolve')
-  async resolveAgentWorkflow(
-    @Body()
-    body: {
-      transactionId: string;
-      transferIdVerified: boolean;
-      amountVerified: boolean;
-      payoutSent: boolean;
-      result: 'SUCCESS' | 'FAILED';
-      failureReason?: string;
-    },
-  ) {
+  async resolveAgentWorkflow(@Body() body: ResolveAgentWorkflowDto) {
     return this.messengerService.resolveAgentWorkflow(body);
   }
 }
