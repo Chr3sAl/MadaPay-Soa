@@ -1,7 +1,13 @@
-import { IsNumber, Min } from 'class-validator';
+export type UpdateExchangeRateDto = {
+  rate: number;
+};
 
-export class UpdateExchangeRateDto {
-  @IsNumber()
-  @Min(0.000001)
-  rate!: number;
+export function isUpdateExchangeRateDto(value: unknown): value is UpdateExchangeRateDto {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  const body = value as Partial<UpdateExchangeRateDto>;
+
+  return typeof body.rate === 'number' && Number.isFinite(body.rate) && body.rate > 0;
 }

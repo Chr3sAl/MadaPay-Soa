@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -10,8 +11,8 @@ import {
 } from '@nestjs/common';
 import { MessengerService } from '../messenger/messenger.service';
 import { AdminAuthGuard } from './admin-auth.guard';
-import { ResolveTransactionDto } from './dto/resolve-transaction.dto';
-import { UpdateExchangeRateDto } from './dto/update-exchange-rate.dto';
+import { isResolveTransactionDto } from './dto/resolve-transaction.dto';
+import { isUpdateExchangeRateDto } from './dto/update-exchange-rate.dto';
 import { AdminService } from './admin.service';
 
 @UseGuards(AdminAuthGuard)
@@ -43,9 +44,15 @@ export class AdminController {
   @Post('transactions/:id/resolve')
   async resolveTransaction(
     @Param('id') transactionId: string,
-    @Body() body: ResolveTransactionDto,
+    @Body() body: unknown,
     @Headers('x-admin-user') adminUser?: string,
   ) {
+    if (!isResolveTransactionDto(body)) {
+      throw new BadRequestException(
+        'Invalid body. Required: transferIdVerified(boolean), amountVerified(boolean), payoutSent(boolean), result(SUCCESS|FAILED), failureReason?(string).',
+      );
+    }
+
     const result = await this.messengerService.resolveAgentWorkflow({
       transactionId,
       transferIdVerified: body.transferIdVerified,
@@ -59,7 +66,7 @@ export class AdminController {
       actor: adminUser || 'unknown-admin',
       action: body.result === 'SUCCESS' ? 'RESOLVE_SUCCESS' : 'RESOLVE_FAILED',
       transactionId,
-      payload: body as Record<string, unknown>,
+      payload: { ...body },
       result: result as Record<string, unknown>,
     });
 
@@ -78,9 +85,13 @@ export class AdminController {
 
   @Post('exchange-rate')
   async updateActiveExchangeRate(
-    @Body() body: UpdateExchangeRateDto,
+    @Body() body: unknown,
     @Headers('x-admin-user') adminUser?: string,
   ) {
+    if (!isUpdateExchangeRateDto(body)) {
+      throw new BadRequestException('Invalid body. Required: rate(number > 0).');
+    }
+
     const updated = await this.adminService.updateActiveExchangeRate(body.rate);
 
     await this.adminService.writeAuditLog({
