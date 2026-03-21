@@ -173,6 +173,8 @@ function metricCard(title: string, value: string | number, hint: string, accent:
 
 export default function HomePage() {
   const [isCompact, setIsCompact] = useState(false);
+  const [isTablet, setIsTablet] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
   const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState<Tx[]>([]);
@@ -309,7 +311,12 @@ export default function HomePage() {
   }, [loadAuditLogs, loadBotReplyTemplates, loadExchangeRate, loadTransactions]);
 
   useEffect(() => {
-    const syncLayout = () => setIsCompact(window.innerWidth < 1200);
+    const syncLayout = () => {
+      const width = window.innerWidth;
+      setIsCompact(width < 1200);
+      setIsTablet(width < 1024);
+      setIsMobile(width < 768);
+    };
     syncLayout();
     window.addEventListener('resize', syncLayout);
     return () => window.removeEventListener('resize', syncLayout);
@@ -582,23 +589,33 @@ export default function HomePage() {
     <main
       style={{
         minHeight: '100vh',
-        background: 'radial-gradient(circle at 10% 10%, #dbeafe 0%, #c7d2fe 35%, #e2e8f0 100%)',
-        padding: isCompact ? '12px 8px' : '18px 12px',
+        background:
+          'radial-gradient(circle at 10% 10%, #dbeafe 0%, #c7d2fe 30%, #d8b4fe 58%, #e2e8f0 100%)',
+        padding: isCompact ? '10px 6px' : '20px 14px',
         fontFamily: 'Inter, Arial, sans-serif',
         color: '#0f172a',
       }}
     >
-      <div style={{ ...cardStyle(), width: '100%', margin: 0, padding: isCompact ? 10 : 14 }}>
+      <div
+        style={{
+          ...cardStyle(),
+          width: '100%',
+          margin: 0,
+          padding: isCompact ? 8 : 14,
+          border: '1px solid rgba(148, 163, 184, 0.26)',
+        }}
+      >
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: isCompact ? '1fr' : '240px minmax(0,1fr)',
+            gridTemplateColumns: isTablet ? '1fr' : '240px minmax(0,1fr)',
             gap: isCompact ? 10 : 14,
           }}
         >
-          <aside style={{ ...cardStyle(), padding: 16, minHeight: isCompact ? 'auto' : 860 }}>
+          <aside style={{ ...cardStyle(), padding: 14, minHeight: isTablet ? 'auto' : 860 }}>
             <div style={{ fontWeight: 800, fontSize: 24, marginBottom: 18, color: '#1d4ed8' }}>MadaPay</div>
-            {[
+            <div style={{ display: 'flex', flexDirection: isTablet ? 'row' : 'column', gap: 6, overflowX: isTablet ? 'auto' : 'visible', paddingBottom: isTablet ? 4 : 0 }}>
+              {[
               'Dashboard',
               'Transactions',
               'Customers',
@@ -611,13 +628,14 @@ export default function HomePage() {
                 onClick={() => handleSidebarClick(item as SidebarSection)}
                 style={{
                   border: 0,
-                  width: '100%',
+                  width: isTablet ? 'auto' : '100%',
+                  flexShrink: 0,
                   textAlign: 'left',
                   padding: '10px 12px',
                   borderRadius: 10,
-                  marginBottom: 6,
-                  background: activeSection === item ? '#e0e7ff' : 'transparent',
-                  color: activeSection === item ? '#1e3a8a' : '#475569',
+                  marginBottom: isTablet ? 0 : 6,
+                  background: activeSection === item ? 'linear-gradient(135deg, #dbeafe 0%, #e9d5ff 100%)' : 'transparent',
+                  color: activeSection === item ? '#1e3a8a' : '#334155',
                   fontWeight: activeSection === item ? 700 : 500,
                   cursor: 'pointer',
                 }}
@@ -625,6 +643,7 @@ export default function HomePage() {
                 {item}
               </button>
             ))}
+            </div>
           </aside>
 
           <section style={{ display: 'grid', gap: 14 }}>
@@ -641,7 +660,7 @@ export default function HomePage() {
               }}
             >
               <div>
-                <div style={{ fontSize: 28, fontWeight: 800 }}>Hello, {ADMIN_USER}</div>
+                <div style={{ fontSize: isMobile ? 22 : 28, fontWeight: 800 }}>Hello, {ADMIN_USER}</div>
                 <div style={{ color: '#64748b', fontSize: 13 }}>
                   Review transactions, resolve statuses and monitor audit logs
                 </div>
@@ -748,7 +767,8 @@ export default function HomePage() {
                 }}
               >
                 <div style={{ overflowX: 'auto' }}>
-                  <table width="100%" cellPadding={10} style={{ borderCollapse: 'collapse', minWidth: 820 }}>
+                  {!isMobile && (
+                    <table width="100%" cellPadding={10} style={{ borderCollapse: 'collapse', minWidth: isTablet ? 760 : 900 }}>
                     <thead>
                       <tr style={{ textAlign: 'left', borderBottom: '1px solid #dbe1ea' }}>
                         <th>ID</th>
@@ -768,11 +788,22 @@ export default function HomePage() {
 
                         return (
                           <tr key={tx.id} style={{ borderBottom: '1px solid #edf2f7' }}>
-                            <td style={{ fontSize: 12 }}>{tx.id}</td>
+                            <td style={{ fontSize: 12, color: '#334155', wordBreak: 'break-all' }}>{tx.id}</td>
                             <td>
                               <span style={getStatusPillStyle(tx.status)}>{tx.status}</span>
                             </td>
-                            <td>{tx.transferId || '-'}</td>
+                            <td
+                              style={{
+                                maxWidth: 180,
+                                wordBreak: 'break-word',
+                                overflowWrap: 'anywhere',
+                                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                                fontSize: 13,
+                              }}
+                              title={tx.transferId || '-'}
+                            >
+                              {tx.transferId || '-'}
+                            </td>
                             <td>{String(tx.totalToPayMga ?? '-')}</td>
                             <td>{String(tx.destinationAmountCny ?? '-')}</td>
                             <td>{new Date(tx.createdAt).toLocaleString()}</td>
@@ -788,7 +819,7 @@ export default function HomePage() {
                                 '-'
                               )}
                             </td>
-                            <td style={{ display: 'flex', gap: 8 }}>
+                            <td style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                               <button
                                 onClick={() => resolveTx(tx, 'SUCCESS')}
                                 disabled={!canResolve || busy}
@@ -832,6 +863,51 @@ export default function HomePage() {
                       )}
                     </tbody>
                   </table>
+                  )}
+                  {isMobile && (
+                    <div style={{ display: 'grid', gap: 10 }}>
+                      {visibleTransactions.map((tx) => {
+                        const canResolve = RESOLVABLE_STATUSES.has(tx.status);
+                        const busy = actionLoadingId === tx.id;
+                        return (
+                          <div key={tx.id} style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: 10, background: '#ffffffd1' }}>
+                            <div style={{ fontSize: 11, color: '#475569', wordBreak: 'break-all' }}>{tx.id}</div>
+                            <div style={{ marginTop: 6 }}><span style={getStatusPillStyle(tx.status)}>{tx.status}</span></div>
+                            <div style={{ marginTop: 8, fontSize: 13 }}>
+                              <strong>Transfer ID:</strong>{' '}
+                              <span style={{ wordBreak: 'break-word', overflowWrap: 'anywhere', fontFamily: 'ui-monospace, monospace' }}>{tx.transferId || '-'}</span>
+                            </div>
+                            <div style={{ marginTop: 6, fontSize: 13 }}>MGA: {String(tx.totalToPayMga ?? '-')} · CNY: {String(tx.destinationAmountCny ?? '-')}</div>
+                            <div style={{ marginTop: 6, fontSize: 12, color: '#64748b' }}>{new Date(tx.createdAt).toLocaleString()}</div>
+                            <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                              {tx.qrImagePath && (
+                                <button
+                                  onClick={() => setPreviewUrl(tx.qrImagePath!)}
+                                  style={{ border: '1px solid #cbd5e1', borderRadius: 8, padding: '6px 10px' }}
+                                >
+                                  View QR
+                                </button>
+                              )}
+                              <button
+                                onClick={() => resolveTx(tx, 'SUCCESS')}
+                                disabled={!canResolve || busy}
+                                style={{ border: 0, borderRadius: 8, padding: '6px 10px', background: '#16a34a', color: '#fff', opacity: canResolve && !busy ? 1 : 0.5 }}
+                              >
+                                {busy ? 'Working...' : 'Approve'}
+                              </button>
+                              <button
+                                onClick={() => resolveTx(tx, 'FAILED')}
+                                disabled={!canResolve || busy}
+                                style={{ border: 0, borderRadius: 8, padding: '6px 10px', background: '#dc2626', color: '#fff', opacity: canResolve && !busy ? 1 : 0.5 }}
+                              >
+                                {busy ? 'Working...' : 'Reject'}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 <div style={{ ...cardStyle(), padding: 12 }}>
