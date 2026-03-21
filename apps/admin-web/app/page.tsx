@@ -54,6 +54,24 @@ type ResolveBody = {
 
 type SidebarSection = 'Dashboard' | 'Transactions' | 'Customers' | 'Audit Logs' | 'Reports' | 'Settings';
 type ReplyLang = 'EN' | 'FR' | 'MG';
+type BotReplyKey =
+  | 'greeting'
+  | 'ask_amount'
+  | 'invalid_amount'
+  | 'confirm_help'
+  | 'ask_qr'
+  | 'expired'
+  | 'waiting_qr_text_only'
+  | 'invalid_qr'
+  | 'transfer_number'
+  | 'ask_transfer_id'
+  | 'invalid_transfer_id'
+  | 'transfer_id_received'
+  | 'waiting_transfer_id_text_only'
+  | 'handoff_notice'
+  | 'unexpected_image'
+  | 'final_success'
+  | 'final_failed';
 
 const API_BASE = process.env.NEXT_PUBLIC_BOT_API_URL || 'http://localhost:3000';
 const ADMIN_API_TOKEN = process.env.NEXT_PUBLIC_ADMIN_API_TOKEN || '';
@@ -65,6 +83,26 @@ const RESOLVABLE_STATUSES = new Set([
   'AWAITING_HUMAN',
   'IN_PROGRESS',
 ]);
+
+const BOT_REPLY_TEMPLATE_OPTIONS: Array<{ key: BotReplyKey; label: string }> = [
+  { key: 'greeting', label: 'Greeting' },
+  { key: 'ask_amount', label: 'Ask Amount' },
+  { key: 'invalid_amount', label: 'Invalid Amount' },
+  { key: 'confirm_help', label: 'Confirm Help' },
+  { key: 'ask_qr', label: 'Ask QR' },
+  { key: 'expired', label: 'Expired' },
+  { key: 'waiting_qr_text_only', label: 'Waiting QR (Text Only)' },
+  { key: 'invalid_qr', label: 'Invalid QR' },
+  { key: 'transfer_number', label: 'Transfer Number' },
+  { key: 'ask_transfer_id', label: 'Ask Transfer ID' },
+  { key: 'invalid_transfer_id', label: 'Invalid Transfer ID' },
+  { key: 'transfer_id_received', label: 'Transfer ID Received' },
+  { key: 'waiting_transfer_id_text_only', label: 'Waiting Transfer ID (Text Only)' },
+  { key: 'handoff_notice', label: 'Handoff Notice' },
+  { key: 'unexpected_image', label: 'Unexpected Image' },
+  { key: 'final_success', label: 'Final Success' },
+  { key: 'final_failed', label: 'Final Failed' },
+];
 
 function getErrorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
@@ -149,7 +187,7 @@ export default function HomePage() {
   const [cnyToMgaInput, setCnyToMgaInput] = useState('');
   const [savingRate, setSavingRate] = useState(false);
   const [rateMessage, setRateMessage] = useState<string | null>(null);
-  const [botReplyKey] = useState('handoff_notice');
+  const [botReplyKey, setBotReplyKey] = useState<BotReplyKey>('handoff_notice');
   const [botReplyTemplates, setBotReplyTemplates] = useState<Record<ReplyLang, string>>({
     EN: '',
     FR: '',
@@ -1015,8 +1053,31 @@ export default function HomePage() {
               <div style={{ marginTop: 18, display: 'grid', gap: 8, maxWidth: 760 }}>
                 <h3 style={{ margin: '0 0 2px' }}>Bot Reply Template</h3>
                 <p style={{ margin: 0, color: '#64748b', fontSize: 12 }}>
-                  Customize the bot text sent after transfer ID verification. You can use plain text and line breaks.
+                  Customize any bot template message. Select a template key, then edit EN/FR/MG texts.
                 </p>
+                <label style={{ display: 'grid', gap: 4, maxWidth: 360 }}>
+                  <span style={{ fontSize: 12, color: '#334155', fontWeight: 700 }}>Template Key</span>
+                  <select
+                    value={botReplyKey}
+                    onChange={(e) => {
+                      setBotReplyKey(e.target.value as BotReplyKey);
+                      setBotReplyMessage(null);
+                    }}
+                    style={{
+                      border: '1px solid #cbd5e1',
+                      borderRadius: 8,
+                      padding: '8px 10px',
+                      fontSize: 13,
+                      background: '#fff',
+                    }}
+                  >
+                    {BOT_REPLY_TEMPLATE_OPTIONS.map((option) => (
+                      <option key={option.key} value={option.key}>
+                        {option.label} ({option.key})
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 {(['EN', 'FR', 'MG'] as ReplyLang[]).map((lang) => (
                   <label key={lang} style={{ display: 'grid', gap: 4 }}>
                     <span style={{ fontSize: 12, color: '#334155', fontWeight: 700 }}>{lang}</span>
