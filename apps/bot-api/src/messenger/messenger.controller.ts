@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { AdminAuthGuard } from '../admin/admin-auth.guard';
-import { ResolveAgentWorkflowDto } from './dto/resolve-agent-workflow.dto';
+import type { ResolveAgentWorkflowDto } from './dto/resolve-agent-workflow.dto';
 import { MessengerService } from './messenger.service';
 
 @Controller('webhook')

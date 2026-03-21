@@ -12,7 +12,12 @@ import { QuotesService } from './quotes/quotes.service';
 
 @Module({
   imports: [],
-  controllers: [AppController, QuotesController, MessengerController, AdminController],
+  controllers: [
+    AppController,
+    QuotesController,
+    MessengerController,
+    AdminController,
+  ],
   providers: [
     AppService,
     PrismaService,

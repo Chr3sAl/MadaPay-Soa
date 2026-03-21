@@ -7,11 +7,21 @@ import { TransactionStatus } from '@prisma/client';
 import { promises as fs } from 'fs';
 import { join } from 'path';
 import { PrismaService } from '../db/prisma.service';
+import {
+  BOT_REPLY_TEMPLATE_KEYS,
+  defaultReplyTemplate,
+  isBotReplyTemplateKey,
+  type SupportedLanguage,
+} from '../messenger/bot-reply-templates';
 
 type AuditLogRecord = {
   at: string;
   actor: string;
-  action: 'RESOLVE_SUCCESS' | 'RESOLVE_FAILED' | 'UPDATE_EXCHANGE_RATE';
+  action:
+    | 'RESOLVE_SUCCESS'
+    | 'RESOLVE_FAILED'
+    | 'UPDATE_EXCHANGE_RATE'
+    | 'UPDATE_BOT_REPLY';
   transactionId: string;
   payload: Record<string, unknown>;
   result: Record<string, unknown>;
@@ -87,7 +97,11 @@ export class AdminService {
 
   async writeAuditLog(entry: {
     actor: string;
-    action: 'RESOLVE_SUCCESS' | 'RESOLVE_FAILED' | 'UPDATE_EXCHANGE_RATE';
+    action:
+      | 'RESOLVE_SUCCESS'
+      | 'RESOLVE_FAILED'
+      | 'UPDATE_EXCHANGE_RATE'
+      | 'UPDATE_BOT_REPLY';
     transactionId: string;
     payload: Record<string, unknown>;
     result: Record<string, unknown>;
@@ -195,6 +209,80 @@ export class AdminService {
         startsAt: new Date(),
       },
     });
+  }
+
+  async getBotReplyTemplates(key: string) {
+    if (!isBotReplyTemplateKey(key)) {
+      throw new BadRequestException(
+        `Invalid key. Allowed keys: ${BOT_REPLY_TEMPLATE_KEYS.join(', ')}`,
+      );
+    }
+
+    const storedTemplates = await this.prisma.botReplyTemplate.findMany({
+      where: { key },
+      select: {
+        language: true,
+        content: true,
+      },
+    });
+
+    const templateMap = new Map(
+      storedTemplates.map((item) => [item.language, item.content]),
+    );
+    const languages: SupportedLanguage[] = ['EN', 'FR', 'MG'];
+    const templates = languages.reduce(
+      (acc, language) => {
+        acc[language] =
+          templateMap.get(language) || defaultReplyTemplate(language, key);
+        return acc;
+      },
+      {} as Record<SupportedLanguage, string>,
+    );
+
+    return { key, templates };
+  }
+
+  async updateBotReplyTemplates(
+    key: string,
+    templates: Partial<Record<SupportedLanguage, string>>,
+  ) {
+    if (!isBotReplyTemplateKey(key)) {
+      throw new BadRequestException(
+        `Invalid key. Allowed keys: ${BOT_REPLY_TEMPLATE_KEYS.join(', ')}`,
+      );
+    }
+
+    const updates = Object.entries(templates) as Array<
+      [SupportedLanguage, string]
+    >;
+    if (updates.length === 0) {
+      throw new BadRequestException(
+        'At least one language template is required',
+      );
+    }
+
+    await this.prisma.$transaction(
+      updates.map(([language, content]) =>
+        this.prisma.botReplyTemplate.upsert({
+          where: {
+            key_language: {
+              key,
+              language,
+            },
+          },
+          create: {
+            key,
+            language,
+            content: content.trim(),
+          },
+          update: {
+            content: content.trim(),
+          },
+        }),
+      ),
+    );
+
+    return this.getBotReplyTemplates(key);
   }
 
   private toTransactionStatus(status?: string): TransactionStatus | undefined {
