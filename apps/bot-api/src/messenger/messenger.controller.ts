@@ -1,50 +1,7 @@
-import {
-  BadRequestException,
-  Body,
-  Controller,
-  Get,
-  Post,
-  Query,
-  UseGuards,
-} from '@nestjs/common';
+import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { AdminAuthGuard } from '../admin/admin-auth.guard';
+import type { ResolveAgentWorkflowDto } from './dto/resolve-agent-workflow.dto';
 import { MessengerService } from './messenger.service';
-
-type ResolveAgentWorkflowBody = {
-  transactionId: string;
-  transferIdVerified: boolean;
-  amountVerified: boolean;
-  payoutSent: boolean;
-  result: 'SUCCESS' | 'FAILED';
-  failureReason?: string;
-};
-
-function isResolveResult(value: unknown): value is 'SUCCESS' | 'FAILED' {
-  return value === 'SUCCESS' || value === 'FAILED';
-}
-
-function isResolveAgentWorkflowBody(
-  value: unknown,
-): value is ResolveAgentWorkflowBody {
-  if (!value || typeof value !== 'object') {
-    return false;
-  }
-
-  const body = value as Partial<ResolveAgentWorkflowBody>;
-
-  const hasValidFailureReason =
-    body.failureReason === undefined || typeof body.failureReason === 'string';
-
-  return (
-    typeof body.transactionId === 'string' &&
-    body.transactionId.trim().length > 0 &&
-    typeof body.transferIdVerified === 'boolean' &&
-    typeof body.amountVerified === 'boolean' &&
-    typeof body.payoutSent === 'boolean' &&
-    isResolveResult(body.result) &&
-    hasValidFailureReason
-  );
-}
 
 @Controller('webhook')
 export class MessengerController {
@@ -66,13 +23,7 @@ export class MessengerController {
 
   @UseGuards(AdminAuthGuard)
   @Post('agent/resolve')
-  async resolveAgentWorkflow(@Body() body: unknown) {
-    if (!isResolveAgentWorkflowBody(body)) {
-      throw new BadRequestException(
-        'Invalid body. Required: transactionId(string), transferIdVerified(boolean), amountVerified(boolean), payoutSent(boolean), result(SUCCESS|FAILED), failureReason?(string).',
-      );
-    }
-
+  async resolveAgentWorkflow(@Body() body: ResolveAgentWorkflowDto) {
     return this.messengerService.resolveAgentWorkflow(body);
   }
 }

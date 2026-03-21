@@ -29,7 +29,11 @@ type ApiListResponse = {
 type AuditLogItem = {
   at: string;
   actor: string;
-  action: 'RESOLVE_SUCCESS' | 'RESOLVE_FAILED' | 'UPDATE_EXCHANGE_RATE';
+  action:
+    | 'RESOLVE_SUCCESS'
+    | 'RESOLVE_FAILED'
+    | 'UPDATE_EXCHANGE_RATE'
+    | 'UPDATE_BOT_REPLY';
   transactionId: string;
   payload: Record<string, unknown>;
   result: Record<string, unknown>;
@@ -49,6 +53,7 @@ type ResolveBody = {
 };
 
 type SidebarSection = 'Dashboard' | 'Transactions' | 'Customers' | 'Audit Logs' | 'Reports' | 'Settings';
+type ReplyLang = 'EN' | 'FR' | 'MG';
 
 const API_BASE = process.env.NEXT_PUBLIC_BOT_API_URL || 'http://localhost:3000';
 const ADMIN_API_TOKEN = process.env.NEXT_PUBLIC_ADMIN_API_TOKEN || '';
@@ -144,6 +149,14 @@ export default function HomePage() {
   const [cnyToMgaInput, setCnyToMgaInput] = useState('');
   const [savingRate, setSavingRate] = useState(false);
   const [rateMessage, setRateMessage] = useState<string | null>(null);
+  const [botReplyKey] = useState('handoff_notice');
+  const [botReplyTemplates, setBotReplyTemplates] = useState<Record<ReplyLang, string>>({
+    EN: '',
+    FR: '',
+    MG: '',
+  });
+  const [savingBotReply, setSavingBotReply] = useState(false);
+  const [botReplyMessage, setBotReplyMessage] = useState<string | null>(null);
 
   const dashboardRef = useRef<HTMLElement | null>(null);
   const transactionsRef = useRef<HTMLElement | null>(null);
@@ -221,17 +234,41 @@ export default function HomePage() {
     }
   }, [authHeaders]);
 
+  const loadBotReplyTemplates = useCallback(async () => {
+    const res = await fetch(`${API_BASE}/admin/bot-replies/${botReplyKey}`, {
+      cache: 'no-store',
+      headers: authHeaders,
+    });
+
+    if (!res.ok) {
+      const txt = await res.text();
+      throw new Error(`Failed to load bot replies (${res.status}): ${txt}`);
+    }
+
+    const data: { templates?: Partial<Record<ReplyLang, string>> } = await res.json();
+    setBotReplyTemplates({
+      EN: data.templates?.EN || '',
+      FR: data.templates?.FR || '',
+      MG: data.templates?.MG || '',
+    });
+  }, [authHeaders, botReplyKey]);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      await Promise.all([loadTransactions(), loadAuditLogs(), loadExchangeRate()]);
+      await Promise.all([
+        loadTransactions(),
+        loadAuditLogs(),
+        loadExchangeRate(),
+        loadBotReplyTemplates(),
+      ]);
     } catch (e: unknown) {
       setError(getErrorMessage(e));
     } finally {
       setLoading(false);
     }
-  }, [loadAuditLogs, loadExchangeRate, loadTransactions]);
+  }, [loadAuditLogs, loadBotReplyTemplates, loadExchangeRate, loadTransactions]);
 
   useEffect(() => {
     const syncLayout = () => setIsCompact(window.innerWidth < 1200);
@@ -442,6 +479,43 @@ export default function HomePage() {
       setError(message);
     } finally {
       setSavingRate(false);
+    }
+  }
+
+  async function updateBotReplyTemplate() {
+    if (!botReplyTemplates.EN.trim() || !botReplyTemplates.FR.trim() || !botReplyTemplates.MG.trim()) {
+      setBotReplyMessage('All language templates are required.');
+      return;
+    }
+
+    setSavingBotReply(true);
+    setBotReplyMessage(null);
+    setError(null);
+
+    try {
+      const res = await fetch(`${API_BASE}/admin/bot-replies/${botReplyKey}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authHeaders || {}),
+          'x-admin-user': ADMIN_USER,
+        },
+        body: JSON.stringify(botReplyTemplates),
+      });
+
+      if (!res.ok) {
+        const txt = await res.text();
+        throw new Error(`Failed to update bot reply (${res.status}): ${txt}`);
+      }
+
+      setBotReplyMessage('Bot reply template updated successfully.');
+      await loadBotReplyTemplates();
+    } catch (e: unknown) {
+      const message = getErrorMessage(e);
+      setBotReplyMessage(message);
+      setError(message);
+    } finally {
+      setSavingBotReply(false);
     }
   }
 
@@ -740,7 +814,7 @@ export default function HomePage() {
                             style={getStatusPillStyle(
                               log.action === 'RESOLVE_SUCCESS'
                                 ? 'SUCCESS'
-                                : log.action === 'UPDATE_EXCHANGE_RATE'
+                                : log.action === 'UPDATE_EXCHANGE_RATE' || log.action === 'UPDATE_BOT_REPLY'
                                   ? 'INFO'
                                   : 'FAILED',
                             )}
@@ -837,7 +911,7 @@ export default function HomePage() {
                             style={getStatusPillStyle(
                               log.action === 'RESOLVE_SUCCESS'
                                 ? 'SUCCESS'
-                                : log.action === 'UPDATE_EXCHANGE_RATE'
+                                : log.action === 'UPDATE_EXCHANGE_RATE' || log.action === 'UPDATE_BOT_REPLY'
                                   ? 'INFO'
                                   : 'FAILED',
                             )}
@@ -935,6 +1009,54 @@ export default function HomePage() {
                 )}
                 <div style={{ fontSize: 12, color: '#64748b' }}>
                   Stored internally as MGA → CNY: <strong>{exchangeRateInput || '-'}</strong>
+                </div>
+              </div>
+
+              <div style={{ marginTop: 18, display: 'grid', gap: 8, maxWidth: 760 }}>
+                <h3 style={{ margin: '0 0 2px' }}>Bot Reply Template</h3>
+                <p style={{ margin: 0, color: '#64748b', fontSize: 12 }}>
+                  Customize the bot text sent after transfer ID verification. You can use plain text and line breaks.
+                </p>
+                {(['EN', 'FR', 'MG'] as ReplyLang[]).map((lang) => (
+                  <label key={lang} style={{ display: 'grid', gap: 4 }}>
+                    <span style={{ fontSize: 12, color: '#334155', fontWeight: 700 }}>{lang}</span>
+                    <textarea
+                      value={botReplyTemplates[lang]}
+                      onChange={(e) =>
+                        setBotReplyTemplates((prev) => ({ ...prev, [lang]: e.target.value }))
+                      }
+                      rows={3}
+                      style={{
+                        width: '100%',
+                        border: '1px solid #cbd5e1',
+                        borderRadius: 8,
+                        padding: '8px 10px',
+                        fontSize: 13,
+                        fontFamily: 'inherit',
+                      }}
+                    />
+                  </label>
+                ))}
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <button
+                    onClick={updateBotReplyTemplate}
+                    disabled={savingBotReply}
+                    style={{
+                      border: 0,
+                      borderRadius: 8,
+                      padding: '8px 12px',
+                      background: '#0f766e',
+                      color: '#fff',
+                      fontWeight: 700,
+                      cursor: savingBotReply ? 'not-allowed' : 'pointer',
+                      opacity: savingBotReply ? 0.7 : 1,
+                    }}
+                  >
+                    {savingBotReply ? 'Saving...' : 'Update Bot Reply'}
+                  </button>
+                  {botReplyMessage && (
+                    <span style={{ fontSize: 12, color: '#334155' }}>{botReplyMessage}</span>
+                  )}
                 </div>
               </div>
             </section>

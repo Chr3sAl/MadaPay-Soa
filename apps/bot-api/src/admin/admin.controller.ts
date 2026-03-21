@@ -11,9 +11,58 @@ import {
 } from '@nestjs/common';
 import { MessengerService } from '../messenger/messenger.service';
 import { AdminAuthGuard } from './admin-auth.guard';
-import { isResolveTransactionDto } from './dto/resolve-transaction.dto';
-import { isUpdateExchangeRateDto } from './dto/update-exchange-rate.dto';
+import { isUpdateBotReplyDto } from './dto/update-bot-reply.dto';
 import { AdminService } from './admin.service';
+
+type ResolveResult = 'SUCCESS' | 'FAILED';
+type ResolveTransactionDto = {
+  transferIdVerified: boolean;
+  amountVerified: boolean;
+  payoutSent: boolean;
+  result: ResolveResult;
+  failureReason?: string;
+};
+
+type UpdateExchangeRateDto = {
+  rate: number;
+};
+
+function isResolveResult(value: unknown): value is ResolveResult {
+  return value === 'SUCCESS' || value === 'FAILED';
+}
+
+function isResolveTransactionDto(
+  value: unknown,
+): value is ResolveTransactionDto {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  const body = value as Partial<ResolveTransactionDto>;
+  const hasValidFailureReason =
+    body.failureReason === undefined || typeof body.failureReason === 'string';
+
+  return (
+    typeof body.transferIdVerified === 'boolean' &&
+    typeof body.amountVerified === 'boolean' &&
+    typeof body.payoutSent === 'boolean' &&
+    isResolveResult(body.result) &&
+    hasValidFailureReason
+  );
+}
+
+function isUpdateExchangeRateDto(
+  value: unknown,
+): value is UpdateExchangeRateDto {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  const body = value as Partial<UpdateExchangeRateDto>;
+  return (
+    typeof body.rate === 'number' && Number.isFinite(body.rate) && body.rate > 0
+  );
+}
 
 @UseGuards(AdminAuthGuard)
 @Controller('admin')
@@ -89,7 +138,9 @@ export class AdminController {
     @Headers('x-admin-user') adminUser?: string,
   ) {
     if (!isUpdateExchangeRateDto(body)) {
-      throw new BadRequestException('Invalid body. Required: rate(number > 0).');
+      throw new BadRequestException(
+        'Invalid body. Required: rate(number > 0).',
+      );
     }
 
     const updated = await this.adminService.updateActiveExchangeRate(body.rate);
@@ -105,6 +156,36 @@ export class AdminController {
         id: updated.id,
         rate: updated.rate,
       },
+    });
+
+    return updated;
+  }
+
+  @Get('bot-replies/:key')
+  async getBotReplyTemplates(@Param('key') key: string) {
+    return this.adminService.getBotReplyTemplates(key);
+  }
+
+  @Post('bot-replies/:key')
+  async updateBotReplyTemplates(
+    @Param('key') key: string,
+    @Body() body: unknown,
+    @Headers('x-admin-user') adminUser?: string,
+  ) {
+    if (!isUpdateBotReplyDto(body)) {
+      throw new BadRequestException(
+        'Invalid body. Provide one or more non-empty strings for EN, FR, MG.',
+      );
+    }
+
+    const updated = await this.adminService.updateBotReplyTemplates(key, body);
+
+    await this.adminService.writeAuditLog({
+      actor: adminUser || 'unknown-admin',
+      action: 'UPDATE_BOT_REPLY',
+      transactionId: `bot-reply:${key}`,
+      payload: body as Record<string, unknown>,
+      result: updated as Record<string, unknown>,
     });
 
     return updated;

@@ -138,3 +138,14 @@ model AdminUser {
   name         String
   createdAt    DateTime @default(now())
 }
+
+model BotReplyTemplate {
+  id        String      @id @default(cuid())
+  key       String
+  language  BotLanguage
+  content   String
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  @@unique([key, language])
+}
