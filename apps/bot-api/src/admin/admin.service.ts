@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   HttpException,
   HttpStatus,
@@ -9,6 +10,12 @@ import { AdminRole, Prisma, TransactionStatus } from '@prisma/client';
 import { randomBytes, scryptSync } from 'crypto';
 import { promises as fs } from 'fs';
 import { join } from 'path';
+import {
+  canAdmin,
+  type AdminCapability,
+  type AdminPrincipal,
+  isAdminRole,
+} from '../auth/admin-roles';
 import { PrismaService } from '../db/prisma.service';
 import {
   BOT_REPLY_TEMPLATE_KEYS,
@@ -17,18 +24,20 @@ import {
   type SupportedLanguage,
 } from '../messenger/bot-reply-templates';
 
+type AuditAction =
+  | 'LOGIN'
+  | 'LOGOUT'
+  | 'RESOLVE_SUCCESS'
+  | 'RESOLVE_FAILED'
+  | 'UPDATE_EXCHANGE_RATE'
+  | 'UPDATE_BOT_REPLY'
+  | 'CREATE_ADMIN_USER'
+  | 'UPDATE_ADMIN_ROLE';
+
 type AuditLogRecord = {
   at: string;
   actor: string;
-  action:
-    | 'RESOLVE_SUCCESS'
-    | 'RESOLVE_FAILED'
-    | 'UPDATE_EXCHANGE_RATE'
-    | 'UPDATE_BOT_REPLY'
-    | 'CREATE_USER'
-    | 'CREATE_USER_DENIED'
-    | 'CREATE_USER_RATE_LIMITED'
-    | 'CREATE_USER_FAILED';
+  action: AuditAction;
   transactionId: string;
   payload: Record<string, unknown>;
   result: Record<string, unknown>;
@@ -45,6 +54,16 @@ export class AdminService {
   private readonly userCreateRateLimit = new Map<string, UserCreateAttempt>();
 
   constructor(private readonly prisma: PrismaService) {}
+
+  requireCapability(principal: AdminPrincipal, capability: AdminCapability) {
+    if (canAdmin(principal, capability)) {
+      return;
+    }
+
+    throw new ForbiddenException(
+      `403 Forbidden: ${principal.role} cannot perform ${capability}.`,
+    );
+  }
 
   async listTransactions(input: {
     status?: string;
@@ -110,7 +129,7 @@ export class AdminService {
 
   async writeAuditLog(entry: {
     actor: string;
-    action: AuditLogRecord['action'];
+    action: AuditAction;
     transactionId: string;
     payload: Record<string, unknown>;
     result: Record<string, unknown>;
@@ -347,36 +366,114 @@ export class AdminService {
       );
     }
 
-    await this.prisma.$transaction(
-      updates.map(([language, content]) =>
-        this.prisma.botReplyTemplate.upsert({
-          where: {
-            key_language: {
-              key,
-              language,
-            },
-          },
-          create: {
+    const operations = updates.map(([language, content]) => {
+      const normalized = content.trim();
+      if (!normalized) {
+        throw new BadRequestException(
+          `Template for ${language} must be non-empty`,
+        );
+      }
+
+      return this.prisma.botReplyTemplate.upsert({
+        where: {
+          key_language: {
             key,
             language,
-            content: content.trim(),
           },
-          update: {
-            content: content.trim(),
-          },
-        }),
-      ),
-    );
+        },
+        update: {
+          content: normalized,
+        },
+        create: {
+          key,
+          language,
+          content: normalized,
+        },
+      });
+    });
+
+    await this.prisma.$transaction(operations);
 
     return this.getBotReplyTemplates(key);
   }
 
+  async listAdminUsers() {
+    return this.prisma.adminUser.findMany({
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        role: true,
+        createdAt: true,
+      },
+    });
+  }
+
+  async createAdminUser(input: {
+    email: string;
+    name: string;
+    passwordHash: string;
+    role: string;
+  }) {
+    if (!isAdminRole(input.role)) {
+      throw new BadRequestException(
+        'role must be one of OWNER, ADMIN, REVIEWER',
+      );
+    }
+
+    return this.prisma.adminUser.create({
+      data: {
+        email: input.email.trim().toLowerCase(),
+        name: input.name.trim(),
+        passwordHash: input.passwordHash,
+        role: input.role,
+      },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        role: true,
+        createdAt: true,
+      },
+    });
+  }
+
+  async updateAdminRole(id: string, role: string) {
+    if (!isAdminRole(role)) {
+      throw new BadRequestException(
+        'role must be one of OWNER, ADMIN, REVIEWER',
+      );
+    }
+
+    try {
+      return await this.prisma.adminUser.update({
+        where: { id },
+        data: { role },
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          role: true,
+          createdAt: true,
+        },
+      });
+    } catch {
+      throw new NotFoundException('Admin user not found');
+    }
+  }
+
   private toTransactionStatus(status?: string): TransactionStatus | undefined {
     if (!status) return undefined;
-    const normalized = status.toUpperCase().trim();
-    const valid = Object.values(TransactionStatus) as string[];
-    if (!valid.includes(normalized)) return undefined;
-    return normalized as TransactionStatus;
+    if (
+      Object.values(TransactionStatus).includes(status as TransactionStatus)
+    ) {
+      return status as TransactionStatus;
+    }
+
+    throw new BadRequestException(
+      `Invalid status '${status}'. Allowed: ${Object.values(TransactionStatus).join(', ')}`,
+    );
   }
 
   private hashPassword(password: string): string {

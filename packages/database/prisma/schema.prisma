@@ -58,7 +58,7 @@ enum ConversationStep {
 enum AdminRole {
   OWNER
   ADMIN
-  OPERATOR
+  REVIEWER
 }
 
 model Customer {
@@ -142,9 +142,8 @@ model AdminUser {
   email        String    @unique
   passwordHash String
   name         String
-  role         AdminUserRole @default(ADMIN)
-  mustChangePassword Boolean @default(true)
-  createdAt    DateTime @default(now())
+  role         AdminRole @default(REVIEWER)
+  createdAt    DateTime  @default(now())
 }
 
 enum AdminUserRole {

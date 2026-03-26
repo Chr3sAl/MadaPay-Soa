@@ -6,15 +6,14 @@ import {
   Get,
   Headers,
   Param,
+  Patch,
   Post,
   Query,
   Req,
-  HttpException,
-  HttpStatus,
   UseGuards,
 } from '@nestjs/common';
-import { AdminRole } from '@prisma/client';
-import type { Request } from 'express';
+import { type Request } from 'express';
+import { type AdminPrincipal } from '../auth/admin-roles';
 import { MessengerService } from '../messenger/messenger.service';
 import { AdminAuthGuard } from './admin-auth.guard';
 import type { AdminSessionClaims } from './admin-session';
@@ -35,15 +34,19 @@ type UpdateExchangeRateDto = {
   rate: number;
 };
 
-type CreateUserDto = {
+type CreateAdminUserDto = {
   email: string;
   name: string;
-  password: string;
-  role: AdminRole;
+  passwordHash: string;
+  role: string;
 };
 
-type RequestWithAdminSession = Request & {
-  adminSession?: AdminSessionClaims | null;
+type UpdateAdminRoleDto = {
+  role: string;
+};
+
+type AdminRequest = Request & {
+  adminPrincipal?: AdminPrincipal;
 };
 
 function isResolveResult(value: unknown): value is ResolveResult {
@@ -83,23 +86,29 @@ function isUpdateExchangeRateDto(
   );
 }
 
-function isCreateUserDto(value: unknown): value is CreateUserDto {
+function isCreateAdminUserDto(value: unknown): value is CreateAdminUserDto {
   if (!value || typeof value !== 'object') {
     return false;
   }
 
-  const body = value as Partial<CreateUserDto>;
-  const validRole =
-    body.role === AdminRole.OWNER ||
-    body.role === AdminRole.ADMIN ||
-    body.role === AdminRole.OPERATOR;
+  const body = value as Partial<CreateAdminUserDto>;
 
   return (
     typeof body.email === 'string' &&
     typeof body.name === 'string' &&
-    typeof body.password === 'string' &&
-    validRole
+    typeof body.passwordHash === 'string' &&
+    typeof body.role === 'string'
   );
+}
+
+function isUpdateAdminRoleDto(value: unknown): value is UpdateAdminRoleDto {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  const body = value as Partial<UpdateAdminRoleDto>;
+
+  return typeof body.role === 'string';
 }
 
 @UseGuards(AdminAuthGuard)
@@ -110,12 +119,49 @@ export class AdminController {
     private readonly messengerService: MessengerService,
   ) {}
 
+  @Post('auth/login')
+  async login(@Req() req: AdminRequest) {
+    const principal = this.requirePrincipal(req);
+
+    await this.adminService.writeAuditLog({
+      actor: principal.email,
+      action: 'LOGIN',
+      transactionId: 'admin-auth',
+      payload: { role: principal.role },
+      result: { ok: true },
+    });
+
+    return {
+      ok: true,
+      user: principal,
+    };
+  }
+
+  @Post('auth/logout')
+  async logout(@Req() req: AdminRequest) {
+    const principal = this.requirePrincipal(req);
+
+    await this.adminService.writeAuditLog({
+      actor: principal.email,
+      action: 'LOGOUT',
+      transactionId: 'admin-auth',
+      payload: { role: principal.role },
+      result: { ok: true },
+    });
+
+    return { ok: true };
+  }
+
   @Get('transactions')
   async listTransactions(
+    @Req() req: AdminRequest,
     @Query('status') status?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
+    const principal = this.requirePrincipal(req);
+    this.adminService.requireCapability(principal, 'VIEW_TRANSACTIONS');
+
     return this.adminService.listTransactions({
       status,
       page: page ? Number(page) : 1,
@@ -124,16 +170,23 @@ export class AdminController {
   }
 
   @Get('transactions/:id')
-  async getTransactionById(@Param('id') id: string) {
+  async getTransactionById(@Req() req: AdminRequest, @Param('id') id: string) {
+    const principal = this.requirePrincipal(req);
+    this.adminService.requireCapability(principal, 'VIEW_TRANSACTIONS');
+
     return this.adminService.getTransactionById(id);
   }
 
   @Post('transactions/:id/resolve')
   async resolveTransaction(
+    @Req() req: AdminRequest,
     @Param('id') transactionId: string,
     @Body() body: unknown,
     @Headers('x-admin-user') adminUser?: string,
   ) {
+    const principal = this.requirePrincipal(req);
+    this.adminService.requireCapability(principal, 'RESOLVE_TRANSACTIONS');
+
     if (!isResolveTransactionDto(body)) {
       throw new BadRequestException(
         'Invalid body. Required: transferIdVerified(boolean), amountVerified(boolean), payoutSent(boolean), result(SUCCESS|FAILED), failureReason?(string).',
@@ -150,10 +203,10 @@ export class AdminController {
     });
 
     await this.adminService.writeAuditLog({
-      actor: adminUser || 'unknown-admin',
+      actor: adminUser || principal.email,
       action: body.result === 'SUCCESS' ? 'RESOLVE_SUCCESS' : 'RESOLVE_FAILED',
       transactionId,
-      payload: { ...body },
+      payload: { ...body, role: principal.role },
       result: result as Record<string, unknown>,
     });
 
@@ -249,20 +302,30 @@ export class AdminController {
   }
 
   @Get('audit-logs')
-  async getAuditLogs(@Query('limit') limit?: string) {
+  async getAuditLogs(@Req() req: AdminRequest, @Query('limit') limit?: string) {
+    const principal = this.requirePrincipal(req);
+    this.adminService.requireCapability(principal, 'VIEW_AUDIT_LOGS');
+
     return this.adminService.readAuditLogs(limit ? Number(limit) : 50);
   }
 
   @Get('exchange-rate')
-  async getActiveExchangeRate() {
+  async getActiveExchangeRate(@Req() req: AdminRequest) {
+    const principal = this.requirePrincipal(req);
+    this.adminService.requireCapability(principal, 'VIEW_SETTINGS');
+
     return this.adminService.getActiveExchangeRate();
   }
 
   @Post('exchange-rate')
   async updateActiveExchangeRate(
+    @Req() req: AdminRequest,
     @Body() body: unknown,
     @Headers('x-admin-user') adminUser?: string,
   ) {
+    const principal = this.requirePrincipal(req);
+    this.adminService.requireCapability(principal, 'MANAGE_EXCHANGE_RATE');
+
     if (!isUpdateExchangeRateDto(body)) {
       throw new BadRequestException(
         'Invalid body. Required: rate(number > 0).',
@@ -272,11 +335,12 @@ export class AdminController {
     const updated = await this.adminService.updateActiveExchangeRate(body.rate);
 
     await this.adminService.writeAuditLog({
-      actor: adminUser || 'unknown-admin',
+      actor: adminUser || principal.email,
       action: 'UPDATE_EXCHANGE_RATE',
       transactionId: 'exchange-rate',
       payload: {
         rate: body.rate,
+        role: principal.role,
       },
       result: {
         id: updated.id,
@@ -288,16 +352,26 @@ export class AdminController {
   }
 
   @Get('bot-replies/:key')
-  async getBotReplyTemplates(@Param('key') key: string) {
+  async getBotReplyTemplates(
+    @Req() req: AdminRequest,
+    @Param('key') key: string,
+  ) {
+    const principal = this.requirePrincipal(req);
+    this.adminService.requireCapability(principal, 'VIEW_SETTINGS');
+
     return this.adminService.getBotReplyTemplates(key);
   }
 
   @Post('bot-replies/:key')
   async updateBotReplyTemplates(
+    @Req() req: AdminRequest,
     @Param('key') key: string,
     @Body() body: unknown,
     @Headers('x-admin-user') adminUser?: string,
   ) {
+    const principal = this.requirePrincipal(req);
+    this.adminService.requireCapability(principal, 'MANAGE_BOT_REPLIES');
+
     if (!isUpdateBotReplyDto(body)) {
       throw new BadRequestException(
         'Invalid body. Provide one or more non-empty strings for EN, FR, MG.',
@@ -307,13 +381,86 @@ export class AdminController {
     const updated = await this.adminService.updateBotReplyTemplates(key, body);
 
     await this.adminService.writeAuditLog({
-      actor: adminUser || 'unknown-admin',
+      actor: adminUser || principal.email,
       action: 'UPDATE_BOT_REPLY',
       transactionId: `bot-reply:${key}`,
-      payload: body as Record<string, unknown>,
+      payload: { ...(body as Record<string, unknown>), role: principal.role },
       result: updated as Record<string, unknown>,
     });
 
     return updated;
+  }
+
+  @Get('users')
+  async listAdminUsers(@Req() req: AdminRequest) {
+    const principal = this.requirePrincipal(req);
+    this.adminService.requireCapability(principal, 'MANAGE_USERS');
+
+    return this.adminService.listAdminUsers();
+  }
+
+  @Post('users')
+  async createAdminUser(
+    @Req() req: AdminRequest,
+    @Body() body: unknown,
+    @Headers('x-admin-user') adminUser?: string,
+  ) {
+    const principal = this.requirePrincipal(req);
+    this.adminService.requireCapability(principal, 'MANAGE_USERS');
+
+    if (!isCreateAdminUserDto(body)) {
+      throw new BadRequestException(
+        'Invalid body. Required: email(string), name(string), passwordHash(string), role(OWNER|ADMIN|REVIEWER).',
+      );
+    }
+
+    const created = await this.adminService.createAdminUser(body);
+
+    await this.adminService.writeAuditLog({
+      actor: adminUser || principal.email,
+      action: 'CREATE_ADMIN_USER',
+      transactionId: `admin-user:${created.id}`,
+      payload: { email: created.email, role: created.role },
+      result: created as Record<string, unknown>,
+    });
+
+    return created;
+  }
+
+  @Patch('users/:id/role')
+  async updateAdminRole(
+    @Req() req: AdminRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Headers('x-admin-user') adminUser?: string,
+  ) {
+    const principal = this.requirePrincipal(req);
+    this.adminService.requireCapability(principal, 'MANAGE_USERS');
+
+    if (!isUpdateAdminRoleDto(body)) {
+      throw new BadRequestException(
+        'Invalid body. Required: role(OWNER|ADMIN|REVIEWER).',
+      );
+    }
+
+    const updated = await this.adminService.updateAdminRole(id, body.role);
+
+    await this.adminService.writeAuditLog({
+      actor: adminUser || principal.email,
+      action: 'UPDATE_ADMIN_ROLE',
+      transactionId: `admin-user:${updated.id}`,
+      payload: { role: updated.role },
+      result: updated as Record<string, unknown>,
+    });
+
+    return updated;
+  }
+
+  private requirePrincipal(req: AdminRequest): AdminPrincipal {
+    if (!req.adminPrincipal) {
+      throw new BadRequestException('Admin identity not resolved');
+    }
+
+    return req.adminPrincipal;
   }
 }
