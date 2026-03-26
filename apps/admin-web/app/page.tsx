@@ -73,9 +73,7 @@ type BotReplyKey =
   | 'final_success'
   | 'final_failed';
 
-const API_BASE = process.env.NEXT_PUBLIC_BOT_API_URL || 'http://localhost:3000';
-const ADMIN_API_TOKEN = process.env.NEXT_PUBLIC_ADMIN_API_TOKEN || '';
-const ADMIN_USER = process.env.NEXT_PUBLIC_ADMIN_USER || 'local-admin';
+const ADMIN_GREETING = 'Admin';
 
 const RESOLVABLE_STATUSES = new Set([
   'READY_FOR_HANDOFF',
@@ -213,20 +211,9 @@ export default function HomePage() {
     return p.toString();
   }, [status]);
 
-  const authHeaders = useMemo(
-    () =>
-      ADMIN_API_TOKEN
-        ? {
-            Authorization: `Bearer ${ADMIN_API_TOKEN}`,
-          }
-        : undefined,
-    [],
-  );
-
   const loadTransactions = useCallback(async () => {
-    const res = await fetch(`${API_BASE}/admin/transactions?${query}`, {
+    const res = await fetch(`/api/admin/transactions?${query}`, {
       cache: 'no-store',
-      headers: authHeaders,
     });
 
     if (!res.ok) {
@@ -236,12 +223,11 @@ export default function HomePage() {
 
     const data: ApiListResponse = await res.json();
     setItems(data.items || []);
-  }, [authHeaders, query]);
+  }, [query]);
 
   const loadAuditLogs = useCallback(async () => {
-    const res = await fetch(`${API_BASE}/admin/audit-logs?limit=20`, {
+    const res = await fetch('/api/admin/audit-logs?limit=20', {
       cache: 'no-store',
-      headers: authHeaders,
     });
 
     if (!res.ok) {
@@ -251,12 +237,11 @@ export default function HomePage() {
 
     const data: AuditLogResponse = await res.json();
     setLogs(data.items || []);
-  }, [authHeaders]);
+  }, []);
 
   const loadExchangeRate = useCallback(async () => {
-    const res = await fetch(`${API_BASE}/admin/exchange-rate`, {
+    const res = await fetch('/api/admin/exchange-rate', {
       cache: 'no-store',
-      headers: authHeaders,
     });
 
     if (!res.ok) {
@@ -272,12 +257,11 @@ export default function HomePage() {
     } else {
       setCnyToMgaInput('');
     }
-  }, [authHeaders]);
+  }, []);
 
   const loadBotReplyTemplates = useCallback(async () => {
-    const res = await fetch(`${API_BASE}/admin/bot-replies/${botReplyKey}`, {
+    const res = await fetch(`/api/admin/bot-replies/${botReplyKey}`, {
       cache: 'no-store',
-      headers: authHeaders,
     });
 
     if (!res.ok) {
@@ -291,7 +275,7 @@ export default function HomePage() {
       FR: data.templates?.FR || '',
       MG: data.templates?.MG || '',
     });
-  }, [authHeaders, botReplyKey]);
+  }, [botReplyKey]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -359,13 +343,11 @@ export default function HomePage() {
         body.payoutSent = false;
       }
 
-      const res = await fetch(`${API_BASE}/admin/transactions/${tx.id}/resolve`, {
+      const res = await fetch(`/api/admin/transactions/${tx.id}/resolve`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(authHeaders || {}),
-          'x-admin-user': ADMIN_USER,
-        },
+                  },
         body: JSON.stringify(body),
       });
 
@@ -501,12 +483,10 @@ export default function HomePage() {
     setError(null);
 
     try {
-      const res = await fetch(`${API_BASE}/admin/exchange-rate`, {
+      const res = await fetch('/api/admin/exchange-rate', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(authHeaders || {}),
-          'x-admin-user': ADMIN_USER,
         },
         body: JSON.stringify({ rate: next }),
       });
@@ -538,12 +518,10 @@ export default function HomePage() {
     setError(null);
 
     try {
-      const res = await fetch(`${API_BASE}/admin/bot-replies/${botReplyKey}`, {
+      const res = await fetch(`/api/admin/bot-replies/${botReplyKey}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(authHeaders || {}),
-          'x-admin-user': ADMIN_USER,
         },
         body: JSON.stringify(botReplyTemplates),
       });
@@ -660,12 +638,27 @@ export default function HomePage() {
               }}
             >
               <div>
-                <div style={{ fontSize: isMobile ? 22 : 28, fontWeight: 800 }}>Hello, {ADMIN_USER}</div>
+                <div style={{ fontSize: isMobile ? 22 : 28, fontWeight: 800 }}>Hello, {ADMIN_GREETING}</div>
                 <div style={{ color: '#64748b', fontSize: 13 }}>
                   Review transactions, resolve statuses and monitor audit logs
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <a
+                  href="/logout"
+                  style={{
+                    textDecoration: 'none',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: 999,
+                    color: '#334155',
+                    fontWeight: 600,
+                    padding: '8px 14px',
+                    fontSize: 12,
+                    background: '#fff',
+                  }}
+                >
+                  Logout
+                </a>
                 <input
                   readOnly
                   value={status || 'ALL'}
@@ -1078,7 +1071,7 @@ export default function HomePage() {
             <section ref={settingsRef} style={{ ...cardStyle(), padding: 14 }}>
               <h2 style={{ margin: '0 0 8px' }}>Settings</h2>
               <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>
-                Connected API base: <strong>{API_BASE}</strong>
+                Connected internal API: <strong>/api/admin</strong>
               </p>
               <div style={{ marginTop: 14, display: 'grid', gap: 8, maxWidth: 420 }}>
                 <label style={{ fontSize: 12, color: '#334155', fontWeight: 600 }}>
