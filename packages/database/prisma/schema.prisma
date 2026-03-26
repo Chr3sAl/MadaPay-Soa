@@ -150,6 +150,7 @@ model AdminUser {
 enum AdminUserRole {
   OWNER
   ADMIN
+  OPERATOR
 }
 
 model Setting {

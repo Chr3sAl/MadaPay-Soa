@@ -1,5 +1,5 @@
 -- CreateEnum
-CREATE TYPE "AdminUserRole" AS ENUM ('OWNER', 'ADMIN');
+CREATE TYPE "AdminUserRole" AS ENUM ('OWNER', 'ADMIN', 'OPERATOR');
 
 -- AlterTable
 ALTER TABLE "AdminUser"
