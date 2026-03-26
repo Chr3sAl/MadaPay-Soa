@@ -36,6 +36,24 @@ pnpm --filter bot-api run bootstrap:owner
 - If `bootstrapComplete` is already `true`, the script exits without creating a second owner.
 - If an `OWNER` already exists, the script fails and refuses to create another bootstrap owner.
 
+### Railway migration recovery (P3009)
+
+If Railway reports:
+- `P3009 migrate found failed migrations`, and
+- failed migration `20260326110000_add_admin_bootstrap_controls`,
+
+run the safe migration command from `apps/bot-api`:
+
+```bash
+pnpm --filter bot-api run prisma:migrate:deploy:railway-safe
+```
+
+What this does:
+1. Marks that specific failed migration record as rolled back (if it exists).
+2. Runs `prisma migrate deploy` again.
+
+This is intended for recovery from a previously failed deploy state on Railway where Prisma blocks new migrations until the failed one is resolved.
+
 ## Local development
 
 ## Getting Started
