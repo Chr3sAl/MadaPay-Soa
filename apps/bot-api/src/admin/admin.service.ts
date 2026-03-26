@@ -2,6 +2,8 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  HttpException,
+  HttpStatus,
   NotFoundException,
   OnModuleInit,
 } from '@nestjs/common';
@@ -42,9 +44,15 @@ type AuditLogRecord = {
   result: Record<string, unknown>;
 };
 
+type UserCreateAttempt = {
+  count: number;
+  resetAt: number;
+};
+
 @Injectable()
 export class AdminService implements OnModuleInit {
   private readonly auditLogPath = join(process.cwd(), 'admin-audit.log');
+  private readonly userCreateRateLimit = new Map<string, UserCreateAttempt>();
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -180,6 +188,89 @@ export class AdminService implements OnModuleInit {
     };
 
     await fs.appendFile(this.auditLogPath, `${JSON.stringify(line)}\n`, 'utf8');
+  }
+
+  assertCanCreateUser(actorKey: string) {
+    const now = Date.now();
+    const WINDOW_MS = 60_000;
+    const LIMIT = 5;
+
+    const existing = this.userCreateRateLimit.get(actorKey);
+    if (!existing || now >= existing.resetAt) {
+      this.userCreateRateLimit.set(actorKey, {
+        count: 1,
+        resetAt: now + WINDOW_MS,
+      });
+      return;
+    }
+
+    if (existing.count >= LIMIT) {
+      const retryAfterSeconds = Math.ceil((existing.resetAt - now) / 1000);
+      throw new HttpException(
+        `Rate limit exceeded. Retry in ${retryAfterSeconds}s.`,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    existing.count += 1;
+    this.userCreateRateLimit.set(actorKey, existing);
+  }
+
+  async createAdminUser(input: {
+    email: string;
+    name: string;
+    password: string;
+    role: string;
+  }) {
+    const email = input.email.trim().toLowerCase();
+    const name = input.name.trim();
+    const password = input.password;
+
+    if (!email || !email.includes('@')) {
+      throw new BadRequestException('A valid email is required');
+    }
+
+    if (!name) {
+      throw new BadRequestException('Name is required');
+    }
+
+    if (password.length < 12) {
+      throw new BadRequestException('Password must be at least 12 characters');
+    }
+
+    if (!isAdminRole(input.role)) {
+      throw new BadRequestException(
+        'role must be one of OWNER, ADMIN, REVIEWER',
+      );
+    }
+
+    const passwordHash = this.hashPassword(password);
+
+    try {
+      return await this.prisma.adminUser.create({
+        data: {
+          email,
+          name,
+          passwordHash,
+          role: input.role as AdminRole,
+        },
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          role: true,
+          createdAt: true,
+        },
+      });
+    } catch (error: unknown) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new BadRequestException('A user with this email already exists');
+      }
+      throw error;
+    }
   }
 
   async readAuditLogs(limit = 50) {

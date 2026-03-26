@@ -4,6 +4,7 @@ import { AppService } from './app.service';
 import { AdminAuthGuard } from './admin/admin-auth.guard';
 import { AdminController } from './admin/admin.controller';
 import { AdminService } from './admin/admin.service';
+import { OwnerSessionGuard } from './admin/owner-session.guard';
 import { PrismaService } from './db/prisma.service';
 import { MessengerController } from './messenger/messenger.controller';
 import { MessengerService } from './messenger/messenger.service';
@@ -25,6 +26,7 @@ import { QuotesService } from './quotes/quotes.service';
     MessengerService,
     AdminService,
     AdminAuthGuard,
+    OwnerSessionGuard,
   ],
 })
 export class AppModule {}
