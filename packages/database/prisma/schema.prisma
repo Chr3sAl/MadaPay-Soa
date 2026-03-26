@@ -138,12 +138,13 @@ model MessengerSession {
 }
 
 model AdminUser {
-  id           String    @id @default(cuid())
-  email        String    @unique
-  passwordHash String
-  name         String
-  role         AdminRole @default(REVIEWER)
-  createdAt    DateTime  @default(now())
+  id                 String    @id @default(cuid())
+  email              String    @unique
+  passwordHash       String
+  name               String
+  role               AdminRole @default(REVIEWER)
+  mustChangePassword Boolean   @default(false)
+  createdAt          DateTime  @default(now())
 }
 
 enum AdminUserRole {
