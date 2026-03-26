@@ -22,7 +22,7 @@
     "prisma:migrate:deploy": "prisma migrate deploy --schema ../../packages/database/prisma/schema.prisma",
     "prisma:migrate:resolve-bootstrap-rolled-back": "prisma migrate resolve --schema ../../packages/database/prisma/schema.prisma --rolled-back 20260326110000_add_admin_bootstrap_controls",
     "prisma:migrate:deploy:railway-safe": "sh -c 'pnpm run prisma:migrate:resolve-bootstrap-rolled-back || true; pnpm run prisma:migrate:deploy'",
-    "prebuild": "pnpm run prisma:generate",
+    "prebuild": "sh -c 'pnpm run prisma:generate && (pnpm run prisma:migrate:resolve-bootstrap-rolled-back || true)'",
     "bootstrap:owner": "ts-node src/scripts/bootstrap-owner.ts"
   },
   "dependencies": {

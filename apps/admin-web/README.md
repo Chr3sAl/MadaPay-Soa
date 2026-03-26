@@ -54,6 +54,8 @@ What this does:
 
 This is intended for recovery from a previously failed deploy state on Railway where Prisma blocks new migrations until the failed one is resolved.
 
+`apps/bot-api` also runs the same resolve step during `prebuild` (non-blocking) to auto-heal this specific failed migration state in CI/deploy pipelines.
+
 ## Local development
 
 ## Getting Started
