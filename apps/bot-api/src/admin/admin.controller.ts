@@ -5,6 +5,8 @@ import {
   ForbiddenException,
   Get,
   Headers,
+  HttpException,
+  HttpStatus,
   Param,
   Patch,
   Post,
@@ -21,6 +23,10 @@ import { isUpdateBotReplyDto } from './dto/update-bot-reply.dto';
 import { AdminService } from './admin.service';
 import { OwnerSessionGuard } from './owner-session.guard';
 
+type RequestWithAdminSession = Request & {
+  adminSession?: AdminSessionClaims | null;
+};
+
 type ResolveResult = 'SUCCESS' | 'FAILED';
 type ResolveTransactionDto = {
   transferIdVerified: boolean;
@@ -34,10 +40,10 @@ type UpdateExchangeRateDto = {
   rate: number;
 };
 
-type CreateAdminUserDto = {
+type CreateUserDto = {
   email: string;
   name: string;
-  passwordHash: string;
+  password: string;
   role: string;
 };
 
@@ -86,17 +92,17 @@ function isUpdateExchangeRateDto(
   );
 }
 
-function isCreateAdminUserDto(value: unknown): value is CreateAdminUserDto {
+function isCreateUserDto(value: unknown): value is CreateUserDto {
   if (!value || typeof value !== 'object') {
     return false;
   }
 
-  const body = value as Partial<CreateAdminUserDto>;
+  const body = value as Partial<CreateUserDto>;
 
   return (
     typeof body.email === 'string' &&
     typeof body.name === 'string' &&
-    typeof body.passwordHash === 'string' &&
+    typeof body.password === 'string' &&
     typeof body.role === 'string'
   );
 }
@@ -216,7 +222,7 @@ export class AdminController {
   @UseGuards(OwnerSessionGuard)
   @Post('users')
   async createAdminUser(
-    @Body() body: unknown,
+    @Body() body: CreateUserDto,
     @Headers('x-admin-user') adminUser: string | undefined,
     @Req() req: RequestWithAdminSession,
   ) {
@@ -397,34 +403,6 @@ export class AdminController {
     this.adminService.requireCapability(principal, 'MANAGE_USERS');
 
     return this.adminService.listAdminUsers();
-  }
-
-  @Post('users')
-  async createAdminUser(
-    @Req() req: AdminRequest,
-    @Body() body: unknown,
-    @Headers('x-admin-user') adminUser?: string,
-  ) {
-    const principal = this.requirePrincipal(req);
-    this.adminService.requireCapability(principal, 'MANAGE_USERS');
-
-    if (!isCreateAdminUserDto(body)) {
-      throw new BadRequestException(
-        'Invalid body. Required: email(string), name(string), passwordHash(string), role(OWNER|ADMIN|REVIEWER).',
-      );
-    }
-
-    const created = await this.adminService.createAdminUser(body);
-
-    await this.adminService.writeAuditLog({
-      actor: adminUser || principal.email,
-      action: 'CREATE_ADMIN_USER',
-      transactionId: `admin-user:${created.id}`,
-      payload: { email: created.email, role: created.role },
-      result: created as Record<string, unknown>,
-    });
-
-    return created;
   }
 
   @Patch('users/:id/role')

@@ -32,7 +32,11 @@ type AuditAction =
   | 'UPDATE_EXCHANGE_RATE'
   | 'UPDATE_BOT_REPLY'
   | 'CREATE_ADMIN_USER'
-  | 'UPDATE_ADMIN_ROLE';
+  | 'UPDATE_ADMIN_ROLE'
+  | 'CREATE_USER_DENIED'
+  | 'CREATE_USER_RATE_LIMITED'
+  | 'CREATE_USER'
+  | 'CREATE_USER_FAILED';
 
 type AuditLogRecord = {
   at: string;
@@ -176,7 +180,7 @@ export class AdminService {
     email: string;
     name: string;
     password: string;
-    role: AdminRole;
+    role: string;
   }) {
     const email = input.email.trim().toLowerCase();
     const name = input.name.trim();
@@ -194,6 +198,12 @@ export class AdminService {
       throw new BadRequestException('Password must be at least 12 characters');
     }
 
+    if (!isAdminRole(input.role)) {
+      throw new BadRequestException(
+        'role must be one of OWNER, ADMIN, REVIEWER',
+      );
+    }
+
     const passwordHash = this.hashPassword(password);
 
     try {
@@ -202,7 +212,7 @@ export class AdminService {
           email,
           name,
           passwordHash,
-          role: input.role,
+          role: input.role as AdminRole,
         },
         select: {
           id: true,
@@ -400,35 +410,6 @@ export class AdminService {
   async listAdminUsers() {
     return this.prisma.adminUser.findMany({
       orderBy: { createdAt: 'desc' },
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        role: true,
-        createdAt: true,
-      },
-    });
-  }
-
-  async createAdminUser(input: {
-    email: string;
-    name: string;
-    passwordHash: string;
-    role: string;
-  }) {
-    if (!isAdminRole(input.role)) {
-      throw new BadRequestException(
-        'role must be one of OWNER, ADMIN, REVIEWER',
-      );
-    }
-
-    return this.prisma.adminUser.create({
-      data: {
-        email: input.email.trim().toLowerCase(),
-        name: input.name.trim(),
-        passwordHash: input.passwordHash,
-        role: input.role,
-      },
       select: {
         id: true,
         email: true,
