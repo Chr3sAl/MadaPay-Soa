@@ -1,9 +1,12 @@
 import {
   BadRequestException,
   Injectable,
+  HttpException,
+  HttpStatus,
   NotFoundException,
 } from '@nestjs/common';
-import { TransactionStatus } from '@prisma/client';
+import { AdminRole, Prisma, TransactionStatus } from '@prisma/client';
+import { randomBytes, scryptSync } from 'crypto';
 import { promises as fs } from 'fs';
 import { join } from 'path';
 import { PrismaService } from '../db/prisma.service';
@@ -21,15 +24,25 @@ type AuditLogRecord = {
     | 'RESOLVE_SUCCESS'
     | 'RESOLVE_FAILED'
     | 'UPDATE_EXCHANGE_RATE'
-    | 'UPDATE_BOT_REPLY';
+    | 'UPDATE_BOT_REPLY'
+    | 'CREATE_USER'
+    | 'CREATE_USER_DENIED'
+    | 'CREATE_USER_RATE_LIMITED'
+    | 'CREATE_USER_FAILED';
   transactionId: string;
   payload: Record<string, unknown>;
   result: Record<string, unknown>;
 };
 
+type UserCreateAttempt = {
+  count: number;
+  resetAt: number;
+};
+
 @Injectable()
 export class AdminService {
   private readonly auditLogPath = join(process.cwd(), 'admin-audit.log');
+  private readonly userCreateRateLimit = new Map<string, UserCreateAttempt>();
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -97,11 +110,7 @@ export class AdminService {
 
   async writeAuditLog(entry: {
     actor: string;
-    action:
-      | 'RESOLVE_SUCCESS'
-      | 'RESOLVE_FAILED'
-      | 'UPDATE_EXCHANGE_RATE'
-      | 'UPDATE_BOT_REPLY';
+    action: AuditLogRecord['action'];
     transactionId: string;
     payload: Record<string, unknown>;
     result: Record<string, unknown>;
@@ -116,6 +125,83 @@ export class AdminService {
     };
 
     await fs.appendFile(this.auditLogPath, `${JSON.stringify(line)}\n`, 'utf8');
+  }
+
+  assertCanCreateUser(actorKey: string) {
+    const now = Date.now();
+    const WINDOW_MS = 60_000;
+    const LIMIT = 5;
+
+    const existing = this.userCreateRateLimit.get(actorKey);
+    if (!existing || now >= existing.resetAt) {
+      this.userCreateRateLimit.set(actorKey, {
+        count: 1,
+        resetAt: now + WINDOW_MS,
+      });
+      return;
+    }
+
+    if (existing.count >= LIMIT) {
+      const retryAfterSeconds = Math.ceil((existing.resetAt - now) / 1000);
+      throw new HttpException(
+        `Rate limit exceeded. Retry in ${retryAfterSeconds}s.`,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    existing.count += 1;
+    this.userCreateRateLimit.set(actorKey, existing);
+  }
+
+  async createAdminUser(input: {
+    email: string;
+    name: string;
+    password: string;
+    role: AdminRole;
+  }) {
+    const email = input.email.trim().toLowerCase();
+    const name = input.name.trim();
+    const password = input.password;
+
+    if (!email || !email.includes('@')) {
+      throw new BadRequestException('A valid email is required');
+    }
+
+    if (!name) {
+      throw new BadRequestException('Name is required');
+    }
+
+    if (password.length < 12) {
+      throw new BadRequestException('Password must be at least 12 characters');
+    }
+
+    const passwordHash = this.hashPassword(password);
+
+    try {
+      return await this.prisma.adminUser.create({
+        data: {
+          email,
+          name,
+          passwordHash,
+          role: input.role,
+        },
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          role: true,
+          createdAt: true,
+        },
+      });
+    } catch (error: unknown) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new BadRequestException('A user with this email already exists');
+      }
+      throw error;
+    }
   }
 
   async readAuditLogs(limit = 50) {
@@ -291,5 +377,11 @@ export class AdminService {
     const valid = Object.values(TransactionStatus) as string[];
     if (!valid.includes(normalized)) return undefined;
     return normalized as TransactionStatus;
+  }
+
+  private hashPassword(password: string): string {
+    const salt = randomBytes(16).toString('hex');
+    const derivedKey = scryptSync(password, salt, 64).toString('hex');
+    return `scrypt$${salt}$${derivedKey}`;
   }
 }
