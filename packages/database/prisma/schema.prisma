@@ -55,6 +55,12 @@ enum ConversationStep {
   EXPIRED
 }
 
+enum AdminRole {
+  OWNER
+  ADMIN
+  OPERATOR
+}
+
 model Customer {
   id            String        @id @default(cuid())
   fullName      String?
@@ -132,8 +138,8 @@ model MessengerSession {
 }
 
 model AdminUser {
-  id           String   @id @default(cuid())
-  email        String   @unique
+  id           String    @id @default(cuid())
+  email        String    @unique
   passwordHash String
   name         String
   role         AdminUserRole @default(ADMIN)
