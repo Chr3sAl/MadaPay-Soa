@@ -382,6 +382,22 @@ export default function HomePage() {
     setAdminUsers(data || []);
   }, [authHeaders]);
 
+  const loadAdminUsers = useCallback(async () => {
+    const res = await fetch(`${API_BASE}/admin/users`, {
+      cache: "no-store",
+      headers: authHeaders,
+    });
+
+    if (!res.ok) {
+      throw new Error(
+        await getResponseErrorMessage(res, "Failed to load admin users"),
+      );
+    }
+
+    const data: AdminUser[] = await res.json();
+    setAdminUsers(data || []);
+  }, [authHeaders]);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);

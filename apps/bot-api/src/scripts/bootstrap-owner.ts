@@ -1,80 +1,44 @@
 import { PrismaClient } from '@prisma/client';
-import { hashPassword } from '../admin/password-hash';
+import { createHash } from 'crypto';
 
-const prisma = new PrismaClient();
-
-const BOOTSTRAP_COMPLETE_KEY = 'bootstrapComplete';
-
-function getRequiredEnv(name: string): string {
-  const value = process.env[name]?.trim();
-  if (!value) {
-    throw new Error(`Missing required environment variable: ${name}`);
-  }
-  return value;
+function hashPassword(rawPassword: string): string {
+  return `sha256:${createHash('sha256').update(rawPassword.trim()).digest('hex')}`;
 }
 
-async function runBootstrap() {
-  const ownerEmail = getRequiredEnv('BOOTSTRAP_OWNER_EMAIL').toLowerCase();
-  const ownerName = getRequiredEnv('BOOTSTRAP_OWNER_NAME');
-  const ownerPassword = getRequiredEnv('BOOTSTRAP_OWNER_PASSWORD');
+async function main() {
+  const prisma = new PrismaClient();
 
-  const bootstrapSetting = await prisma.setting.findUnique({
-    where: { key: BOOTSTRAP_COMPLETE_KEY },
-  });
+  const ownerEmail = (process.env.ADMIN_OWNER_EMAIL || 'chr3s@madapay.com')
+    .trim()
+    .toLowerCase();
+  const ownerPassword = process.env.ADMIN_OWNER_PASSWORD || 'MadapaySoa8659';
+  const ownerName = (process.env.ADMIN_OWNER_NAME || 'MadaPay Owner').trim();
 
-  if (bootstrapSetting?.boolValue) {
-    console.log('Bootstrap already completed. No changes applied.');
-    return;
-  }
-
-  const existingOwner = await prisma.adminUser.findFirst({
-    where: { role: 'OWNER' },
-    select: { id: true, email: true },
-  });
-
-  if (existingOwner) {
-    throw new Error(
-      `Bootstrap cannot continue: owner already exists (${existingOwner.email}).`,
-    );
-  }
-
-  const existingEmail = await prisma.adminUser.findUnique({
+  const owner = await prisma.adminUser.upsert({
     where: { email: ownerEmail },
-    select: { id: true },
+    create: {
+      email: ownerEmail,
+      passwordHash: hashPassword(ownerPassword),
+      name: ownerName,
+      role: 'OWNER',
+      mustChangePassword: false,
+    },
+    update: {
+      passwordHash: hashPassword(ownerPassword),
+      name: ownerName,
+      role: 'OWNER',
+      mustChangePassword: false,
+    },
+    select: {
+      id: true,
+      email: true,
+      role: true,
+    },
   });
 
-  if (existingEmail) {
-    throw new Error('Bootstrap cannot continue: email is already in use.');
-  }
+  console.log(`Bootstrapped owner: ${owner.email} (${owner.role})`);
 
-  await prisma.$transaction([
-    prisma.adminUser.create({
-      data: {
-        email: ownerEmail,
-        name: ownerName,
-        role: 'OWNER',
-        passwordHash: hashPassword(ownerPassword),
-        mustChangePassword: true,
-      },
-    }),
-    prisma.setting.upsert({
-      where: { key: BOOTSTRAP_COMPLETE_KEY },
-      create: { key: BOOTSTRAP_COMPLETE_KEY, boolValue: true },
-      update: { boolValue: true },
-    }),
-  ]);
-
-  console.log(
-    'Owner bootstrap completed. The owner must change password on first login.',
-  );
+  await prisma.$disconnect();
 }
 
-runBootstrap()
-  .catch((error: unknown) => {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error(message);
-    process.exitCode = 1;
-  })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });
+void main();
