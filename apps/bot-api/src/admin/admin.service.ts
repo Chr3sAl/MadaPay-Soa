@@ -1,11 +1,20 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
+  OnModuleInit,
 } from '@nestjs/common';
 import { TransactionStatus } from '@prisma/client';
+import { createHash } from 'crypto';
 import { promises as fs } from 'fs';
 import { join } from 'path';
+import {
+  canAdmin,
+  type AdminCapability,
+  type AdminPrincipal,
+  isAdminRole,
+} from '../auth/admin-roles';
 import { PrismaService } from '../db/prisma.service';
 import {
   BOT_REPLY_TEMPLATE_KEYS,
@@ -14,24 +23,83 @@ import {
   type SupportedLanguage,
 } from '../messenger/bot-reply-templates';
 
+type AuditAction =
+  | 'LOGIN'
+  | 'LOGOUT'
+  | 'RESOLVE_SUCCESS'
+  | 'RESOLVE_FAILED'
+  | 'UPDATE_EXCHANGE_RATE'
+  | 'UPDATE_BOT_REPLY'
+  | 'CREATE_ADMIN_USER'
+  | 'UPDATE_ADMIN_ROLE';
+
 type AuditLogRecord = {
   at: string;
   actor: string;
-  action:
-    | 'RESOLVE_SUCCESS'
-    | 'RESOLVE_FAILED'
-    | 'UPDATE_EXCHANGE_RATE'
-    | 'UPDATE_BOT_REPLY';
+  action: AuditAction;
   transactionId: string;
   payload: Record<string, unknown>;
   result: Record<string, unknown>;
 };
 
 @Injectable()
-export class AdminService {
+export class AdminService implements OnModuleInit {
   private readonly auditLogPath = join(process.cwd(), 'admin-audit.log');
 
   constructor(private readonly prisma: PrismaService) {}
+
+  async onModuleInit() {
+    await this.ensureOwnerAccount();
+  }
+
+  private async ensureOwnerAccount() {
+    const ownerEmail = (process.env.ADMIN_OWNER_EMAIL || 'chr3s@madapay.com')
+      .trim()
+      .toLowerCase();
+    const ownerPassword = process.env.ADMIN_OWNER_PASSWORD || 'MadapaySoa8659';
+    const ownerName = (process.env.ADMIN_OWNER_NAME || 'MadaPay Owner').trim();
+
+    const ownerPasswordHash = this.hashPassword(ownerPassword);
+
+    const owner = await this.prisma.adminUser.upsert({
+      where: { email: ownerEmail },
+      create: {
+        email: ownerEmail,
+        name: ownerName,
+        role: 'OWNER',
+        mustChangePassword: false,
+        passwordHash: ownerPasswordHash,
+      },
+      update: {
+        name: ownerName,
+        role: 'OWNER',
+        mustChangePassword: false,
+        passwordHash: ownerPasswordHash,
+      },
+      select: {
+        id: true,
+        email: true,
+      },
+    });
+
+    await this.writeAuditLog({
+      actor: 'system-bootstrap',
+      action: 'CREATE_ADMIN_USER',
+      transactionId: `admin-user:${owner.id}`,
+      payload: { email: owner.email, role: 'OWNER' },
+      result: { bootstrapped: true },
+    });
+  }
+
+  requireCapability(principal: AdminPrincipal, capability: AdminCapability) {
+    if (canAdmin(principal, capability)) {
+      return;
+    }
+
+    throw new ForbiddenException(
+      `403 Forbidden: ${principal.role} cannot perform ${capability}.`,
+    );
+  }
 
   async listTransactions(input: {
     status?: string;
@@ -97,11 +165,7 @@ export class AdminService {
 
   async writeAuditLog(entry: {
     actor: string;
-    action:
-      | 'RESOLVE_SUCCESS'
-      | 'RESOLVE_FAILED'
-      | 'UPDATE_EXCHANGE_RATE'
-      | 'UPDATE_BOT_REPLY';
+    action: AuditAction;
     transactionId: string;
     payload: Record<string, unknown>;
     result: Record<string, unknown>;
@@ -261,35 +325,134 @@ export class AdminService {
       );
     }
 
-    await this.prisma.$transaction(
-      updates.map(([language, content]) =>
-        this.prisma.botReplyTemplate.upsert({
-          where: {
-            key_language: {
-              key,
-              language,
-            },
-          },
-          create: {
+    const operations = updates.map(([language, content]) => {
+      const normalized = content.trim();
+      if (!normalized) {
+        throw new BadRequestException(
+          `Template for ${language} must be non-empty`,
+        );
+      }
+
+      return this.prisma.botReplyTemplate.upsert({
+        where: {
+          key_language: {
             key,
             language,
-            content: content.trim(),
           },
-          update: {
-            content: content.trim(),
-          },
-        }),
-      ),
-    );
+        },
+        update: {
+          content: normalized,
+        },
+        create: {
+          key,
+          language,
+          content: normalized,
+        },
+      });
+    });
+
+    await this.prisma.$transaction(operations);
 
     return this.getBotReplyTemplates(key);
   }
 
+  async listAdminUsers() {
+    return this.prisma.adminUser.findMany({
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        role: true,
+        createdAt: true,
+      },
+    });
+  }
+
+  async createAdminUserAccount(input: {
+    email: string;
+    name: string;
+    password?: string;
+    passwordHash?: string;
+    role: string;
+  }) {
+    if (!isAdminRole(input.role)) {
+      throw new BadRequestException(
+        'role must be one of OWNER, ADMIN, REVIEWER',
+      );
+    }
+
+    const normalizedPasswordHash = input.password
+      ? this.hashPassword(input.password)
+      : input.passwordHash?.trim();
+
+    if (!normalizedPasswordHash) {
+      throw new BadRequestException('password or passwordHash is required');
+    }
+
+    return this.prisma.adminUser.create({
+      data: {
+        email: input.email.trim().toLowerCase(),
+        name: input.name.trim(),
+        passwordHash: normalizedPasswordHash,
+        role: input.role,
+      },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        role: true,
+        createdAt: true,
+      },
+    });
+  }
+
+  async updateAdminRole(id: string, role: string) {
+    if (!isAdminRole(role)) {
+      throw new BadRequestException(
+        'role must be one of OWNER, ADMIN, REVIEWER',
+      );
+    }
+
+    try {
+      return await this.prisma.adminUser.update({
+        where: { id },
+        data: { role },
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          role: true,
+          createdAt: true,
+        },
+      });
+    } catch {
+      throw new NotFoundException('Admin user not found');
+    }
+  }
+
+  private hashPassword(rawPassword: string): string {
+    const normalized = rawPassword.trim();
+
+    if (normalized.length < 8) {
+      throw new BadRequestException(
+        'Password must be at least 8 characters long',
+      );
+    }
+
+    return `sha256:${createHash('sha256').update(normalized).digest('hex')}`;
+  }
+
   private toTransactionStatus(status?: string): TransactionStatus | undefined {
     if (!status) return undefined;
-    const normalized = status.toUpperCase().trim();
-    const valid = Object.values(TransactionStatus) as string[];
-    if (!valid.includes(normalized)) return undefined;
-    return normalized as TransactionStatus;
+    if (
+      Object.values(TransactionStatus).includes(status as TransactionStatus)
+    ) {
+      return status as TransactionStatus;
+    }
+
+    throw new BadRequestException(
+      `Invalid status '${status}'. Allowed: ${Object.values(TransactionStatus).join(', ')}`,
+    );
   }
 }
