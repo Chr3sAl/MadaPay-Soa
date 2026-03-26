@@ -12,7 +12,9 @@ export function isResolveResult(value: unknown): value is ResolveResult {
   return value === 'SUCCESS' || value === 'FAILED';
 }
 
-export function isResolveTransactionDto(value: unknown): value is ResolveTransactionDto {
+export function isResolveTransactionDto(
+  value: unknown,
+): value is ResolveTransactionDto {
   if (!value || typeof value !== 'object') {
     return false;
   }
