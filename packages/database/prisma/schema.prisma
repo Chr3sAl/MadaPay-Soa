@@ -142,12 +142,12 @@ model AdminUser {
   email        String    @unique
   passwordHash String
   name         String
-  role         AdminRole @default(STAFF)
+  role         AdminUserRole @default(STAFF)
   mustChangePassword Boolean @default(true)
   createdAt    DateTime @default(now())
 }
 
-enum AdminRole {
+enum AdminUserRole {
   OWNER
   STAFF
 }

@@ -1,9 +1,9 @@
 -- CreateEnum
-CREATE TYPE "AdminRole" AS ENUM ('OWNER', 'STAFF');
+CREATE TYPE "AdminUserRole" AS ENUM ('OWNER', 'STAFF');
 
 -- AlterTable
 ALTER TABLE "AdminUser"
-ADD COLUMN "role" "AdminRole" NOT NULL DEFAULT 'STAFF',
+ADD COLUMN "role" "AdminUserRole" NOT NULL DEFAULT 'STAFF',
 ADD COLUMN "mustChangePassword" BOOLEAN NOT NULL DEFAULT true;
 
 -- CreateTable
