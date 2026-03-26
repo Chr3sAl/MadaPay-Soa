@@ -460,7 +460,7 @@ export class AdminService implements OnModuleInit {
     });
   }
 
-  async createAdminUser(input: {
+  async createAdminUserAccount(input: {
     email: string;
     name: string;
     password?: string;

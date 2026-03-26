@@ -408,7 +408,7 @@ export class AdminController {
   }
 
   @Post('users')
-  async createAdminUser(
+  async createAdminUserAccount(
     @Req() req: AdminRequest,
     @Body() body: unknown,
     @Headers('x-admin-user') adminUser?: string,
@@ -422,7 +422,7 @@ export class AdminController {
       );
     }
 
-    const created = await this.adminService.createAdminUser(body);
+    const created = await this.adminService.createAdminUserAccount(body);
 
     await this.adminService.writeAuditLog({
       actor: adminUser || principal.email,

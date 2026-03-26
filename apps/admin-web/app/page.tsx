@@ -398,6 +398,22 @@ export default function HomePage() {
     setAdminUsers(data || []);
   }, [authHeaders]);
 
+  const loadAdminUsersData = useCallback(async () => {
+    const res = await fetch(`${API_BASE}/admin/users`, {
+      cache: "no-store",
+      headers: authHeaders,
+    });
+
+    if (!res.ok) {
+      throw new Error(
+        await getResponseErrorMessage(res, "Failed to load admin users"),
+      );
+    }
+
+    const data: AdminUser[] = await res.json();
+    setAdminUsers(data || []);
+  }, [authHeaders]);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -407,7 +423,7 @@ export default function HomePage() {
         loadAuditLogs(),
         loadExchangeRate(),
         loadBotReplyTemplates(),
-        loadAdminUsers(),
+        loadAdminUsersData(),
       ]);
     } catch (e: unknown) {
       setError(getErrorMessage(e));
@@ -419,7 +435,7 @@ export default function HomePage() {
     loadBotReplyTemplates,
     loadExchangeRate,
     loadTransactions,
-    loadAdminUsers,
+    loadAdminUsersData,
   ]);
 
   useEffect(() => {
@@ -753,7 +769,7 @@ export default function HomePage() {
       setNewAdminName("");
       setNewAdminEmail("");
       setNewAdminPassword("");
-      await loadAdminUsers();
+      await loadAdminUsersData();
     } catch (e: unknown) {
       const message = getErrorMessage(e);
       setAdminUserMessage(message);
@@ -784,7 +800,7 @@ export default function HomePage() {
       }
 
       setAdminUserMessage("Admin role updated successfully.");
-      await loadAdminUsers();
+      await loadAdminUsersData();
     } catch (e: unknown) {
       const message = getErrorMessage(e);
       setAdminUserMessage(message);
@@ -1766,6 +1782,174 @@ export default function HomePage() {
                       {botReplyMessage}
                     </span>
                   )}
+                </div>
+              </div>
+
+              <div
+                style={{
+                  marginTop: 18,
+                  display: "grid",
+                  gap: 8,
+                  maxWidth: 760,
+                }}
+              >
+                <h3 style={{ margin: "0 0 2px" }}>Admin Users</h3>
+                <p style={{ margin: 0, color: "#64748b", fontSize: 12 }}>
+                  Create ADMIN/REVIEWER users and update existing roles.
+                </p>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr",
+                    gap: 8,
+                  }}
+                >
+                  <input
+                    placeholder="Full name"
+                    value={newAdminName}
+                    onChange={(e) => setNewAdminName(e.target.value)}
+                    style={{
+                      border: "1px solid #cbd5e1",
+                      borderRadius: 8,
+                      padding: "8px 10px",
+                      fontSize: 13,
+                    }}
+                  />
+                  <input
+                    placeholder="Email"
+                    value={newAdminEmail}
+                    onChange={(e) => setNewAdminEmail(e.target.value)}
+                    style={{
+                      border: "1px solid #cbd5e1",
+                      borderRadius: 8,
+                      padding: "8px 10px",
+                      fontSize: 13,
+                    }}
+                  />
+                  <input
+                    type="password"
+                    placeholder="Temporary password"
+                    value={newAdminPassword}
+                    onChange={(e) => setNewAdminPassword(e.target.value)}
+                    style={{
+                      border: "1px solid #cbd5e1",
+                      borderRadius: 8,
+                      padding: "8px 10px",
+                      fontSize: 13,
+                    }}
+                  />
+                  <select
+                    value={newAdminRole}
+                    onChange={(e) =>
+                      setNewAdminRole(e.target.value as "ADMIN" | "REVIEWER")
+                    }
+                    style={{
+                      border: "1px solid #cbd5e1",
+                      borderRadius: 8,
+                      padding: "8px 10px",
+                      fontSize: 13,
+                      background: "#fff",
+                    }}
+                  >
+                    <option value="REVIEWER">REVIEWER</option>
+                    <option value="ADMIN">ADMIN</option>
+                  </select>
+                </div>
+                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <button
+                    onClick={createAdminUser}
+                    disabled={savingAdminUser}
+                    style={{
+                      border: 0,
+                      borderRadius: 8,
+                      padding: "8px 12px",
+                      background: "#7c3aed",
+                      color: "#fff",
+                      fontWeight: 700,
+                      cursor: savingAdminUser ? "not-allowed" : "pointer",
+                      opacity: savingAdminUser ? 0.7 : 1,
+                    }}
+                  >
+                    {savingAdminUser ? "Creating..." : "Create User"}
+                  </button>
+                  {adminUserMessage && (
+                    <span style={{ fontSize: 12, color: "#334155" }}>
+                      {adminUserMessage}
+                    </span>
+                  )}
+                </div>
+
+                <div style={{ overflowX: "auto" }}>
+                  <table
+                    width="100%"
+                    cellPadding={8}
+                    style={{ borderCollapse: "collapse", minWidth: 580 }}
+                  >
+                    <thead>
+                      <tr
+                        style={{
+                          textAlign: "left",
+                          borderBottom: "1px solid #e2e8f0",
+                        }}
+                      >
+                        <th>Name</th>
+                        <th>Email</th>
+                        <th>Role</th>
+                        <th>Created</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {adminUsers.map((user) => (
+                        <tr
+                          key={user.id}
+                          style={{ borderBottom: "1px solid #f1f5f9" }}
+                        >
+                          <td>{user.name}</td>
+                          <td>{user.email}</td>
+                          <td>
+                            <select
+                              value={user.role}
+                              onChange={(e) =>
+                                updateAdminUserRole(
+                                  user.id,
+                                  e.target.value as
+                                    | "OWNER"
+                                    | "ADMIN"
+                                    | "REVIEWER",
+                                )
+                              }
+                              style={{
+                                border: "1px solid #cbd5e1",
+                                borderRadius: 8,
+                                padding: "6px 8px",
+                                fontSize: 12,
+                                background: "#fff",
+                              }}
+                            >
+                              <option value="OWNER">OWNER</option>
+                              <option value="ADMIN">ADMIN</option>
+                              <option value="REVIEWER">REVIEWER</option>
+                            </select>
+                          </td>
+                          <td>{new Date(user.createdAt).toLocaleString()}</td>
+                        </tr>
+                      ))}
+                      {adminUsers.length === 0 && (
+                        <tr>
+                          <td
+                            colSpan={4}
+                            style={{
+                              textAlign: "center",
+                              color: "#64748b",
+                              padding: 16,
+                            }}
+                          >
+                            No admin users available.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
                 </div>
               </div>
 
