@@ -19,9 +19,12 @@ async function handle(request: Request, path: string[]) {
   const session = verifySessionToken(token);
   if (!session) return unauthorized();
 
-  const upstreamToken = process.env.ADMIN_API_TOKEN;
+  const upstreamToken = process.env.ADMIN_API_TOKEN || process.env.NEXT_PUBLIC_ADMIN_API_TOKEN;
   if (!upstreamToken) {
-    return NextResponse.json({ message: 'Server missing ADMIN_API_TOKEN.' }, { status: 500 });
+    return NextResponse.json(
+      { message: 'Server missing ADMIN_API_TOKEN (or NEXT_PUBLIC_ADMIN_API_TOKEN fallback).' },
+      { status: 500 },
+    );
   }
 
   const incomingUrl = new URL(request.url);
