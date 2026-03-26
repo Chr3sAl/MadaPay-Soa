@@ -2,8 +2,11 @@ import {
   BadRequestException,
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Headers,
+  HttpException,
+  HttpStatus,
   Param,
   Patch,
   Post,
@@ -15,8 +18,14 @@ import { type Request } from 'express';
 import { type AdminPrincipal } from '../auth/admin-roles';
 import { MessengerService } from '../messenger/messenger.service';
 import { AdminAuthGuard } from './admin-auth.guard';
+import type { AdminSessionClaims } from './admin-session';
 import { isUpdateBotReplyDto } from './dto/update-bot-reply.dto';
 import { AdminService } from './admin.service';
+import { OwnerSessionGuard } from './owner-session.guard';
+
+type RequestWithAdminSession = Request & {
+  adminSession?: AdminSessionClaims | null;
+};
 
 type ResolveResult = 'SUCCESS' | 'FAILED';
 type ResolveTransactionDto = {
@@ -210,6 +219,94 @@ export class AdminController {
     });
 
     return result;
+  }
+
+  @UseGuards(OwnerSessionGuard)
+  @Post('users')
+  async createAdminUser(
+    @Body() body: CreateUserDto,
+    @Headers('x-admin-user') adminUser: string | undefined,
+    @Req() req: RequestWithAdminSession,
+  ) {
+    if (!isCreateUserDto(body)) {
+      throw new BadRequestException(
+        'Invalid body. Required: email(string), name(string), password(string), role(OWNER|ADMIN|OPERATOR).',
+      );
+    }
+
+    const claims = req.adminSession;
+    if (!claims || claims.role !== 'OWNER') {
+      await this.adminService.writeAuditLog({
+        actor: adminUser || claims?.email || claims?.sub || 'unknown-admin',
+        action: 'CREATE_USER_DENIED',
+        transactionId: 'admin-user',
+        payload: {
+          email: body.email,
+          role: body.role,
+        },
+        result: {
+          reason: 'owner role required',
+        },
+      });
+      throw new ForbiddenException('Owner role is required');
+    }
+
+    const actor = adminUser || claims.email || claims.sub;
+
+    try {
+      this.adminService.assertCanCreateUser(claims.sub);
+    } catch (error) {
+      if (error instanceof HttpException && error.getStatus() === HttpStatus.TOO_MANY_REQUESTS) {
+        await this.adminService.writeAuditLog({
+          actor,
+          action: 'CREATE_USER_RATE_LIMITED',
+          transactionId: 'admin-user',
+          payload: {
+            email: body.email,
+            role: body.role,
+          },
+          result: {
+            error: error.message,
+          },
+        });
+      }
+      throw error;
+    }
+
+    try {
+      const created = await this.adminService.createAdminUser(body);
+
+      await this.adminService.writeAuditLog({
+        actor,
+        action: 'CREATE_USER',
+        transactionId: created.id,
+        payload: {
+          email: body.email,
+          role: body.role,
+        },
+        result: {
+          id: created.id,
+          email: created.email,
+          role: created.role,
+        },
+      });
+
+      return created;
+    } catch (error) {
+      await this.adminService.writeAuditLog({
+        actor,
+        action: 'CREATE_USER_FAILED',
+        transactionId: 'admin-user',
+        payload: {
+          email: body.email,
+          role: body.role,
+        },
+        result: {
+          error: error instanceof Error ? error.message : 'unknown error',
+        },
+      });
+      throw error;
+    }
   }
 
   @Get('audit-logs')

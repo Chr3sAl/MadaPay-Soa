@@ -305,7 +305,7 @@ export default function HomePage() {
 
     const data: ApiListResponse = await res.json();
     setItems(data.items || []);
-  }, [authHeaders, query]);
+  }, [query]);
 
   const loadAuditLogs = useCallback(async () => {
     const res = await fetch(`${API_BASE}/admin/audit-logs?limit=20`, {
@@ -321,7 +321,7 @@ export default function HomePage() {
 
     const data: AuditLogResponse = await res.json();
     setLogs(data.items || []);
-  }, [authHeaders]);
+  }, []);
 
   const loadExchangeRate = useCallback(async () => {
     const res = await fetch(`${API_BASE}/admin/exchange-rate`, {
@@ -343,7 +343,7 @@ export default function HomePage() {
     } else {
       setCnyToMgaInput("");
     }
-  }, [authHeaders]);
+  }, []);
 
   const loadBotReplyTemplates = useCallback(async () => {
     const res = await fetch(`${API_BASE}/admin/bot-replies/${botReplyKey}`, {
@@ -364,7 +364,7 @@ export default function HomePage() {
       FR: data.templates?.FR || "",
       MG: data.templates?.MG || "",
     });
-  }, [authHeaders, botReplyKey]);
+  }, [botReplyKey]);
 
   const loadAdminUsers = useCallback(async () => {
     const res = await fetch(`${API_BASE}/admin/users`, {
