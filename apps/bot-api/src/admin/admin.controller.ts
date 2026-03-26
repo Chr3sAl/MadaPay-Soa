@@ -40,10 +40,11 @@ type UpdateExchangeRateDto = {
   rate: number;
 };
 
-type CreateUserDto = {
+type CreateAdminUserDto = {
   email: string;
   name: string;
-  password: string;
+  password?: string;
+  passwordHash?: string;
   role: string;
 };
 
@@ -92,17 +93,18 @@ function isUpdateExchangeRateDto(
   );
 }
 
-function isCreateUserDto(value: unknown): value is CreateUserDto {
+function isCreateAdminUserDto(value: unknown): value is CreateAdminUserDto {
   if (!value || typeof value !== 'object') {
     return false;
   }
 
-  const body = value as Partial<CreateUserDto>;
+  const body = value as Partial<CreateAdminUserDto>;
 
   return (
     typeof body.email === 'string' &&
     typeof body.name === 'string' &&
-    typeof body.password === 'string' &&
+    (typeof body.password === 'string' ||
+      typeof body.passwordHash === 'string') &&
     typeof body.role === 'string'
   );
 }
@@ -403,6 +405,34 @@ export class AdminController {
     this.adminService.requireCapability(principal, 'MANAGE_USERS');
 
     return this.adminService.listAdminUsers();
+  }
+
+  @Post('users')
+  async createAdminUser(
+    @Req() req: AdminRequest,
+    @Body() body: unknown,
+    @Headers('x-admin-user') adminUser?: string,
+  ) {
+    const principal = this.requirePrincipal(req);
+    this.adminService.requireCapability(principal, 'MANAGE_USERS');
+
+    if (!isCreateAdminUserDto(body)) {
+      throw new BadRequestException(
+        'Invalid body. Required: email(string), name(string), password(string) or passwordHash(string), role(OWNER|ADMIN|REVIEWER).',
+      );
+    }
+
+    const created = await this.adminService.createAdminUser(body);
+
+    await this.adminService.writeAuditLog({
+      actor: adminUser || principal.email,
+      action: 'CREATE_ADMIN_USER',
+      transactionId: `admin-user:${created.id}`,
+      payload: { email: created.email, role: created.role },
+      result: created as Record<string, unknown>,
+    });
+
+    return created;
   }
 
   @Patch('users/:id/role')

@@ -5,9 +5,10 @@ import {
   HttpException,
   HttpStatus,
   NotFoundException,
+  OnModuleInit,
 } from '@nestjs/common';
-import { AdminRole, Prisma, TransactionStatus } from '@prisma/client';
-import { randomBytes, scryptSync } from 'crypto';
+import { TransactionStatus } from '@prisma/client';
+import { createHash } from 'crypto';
 import { promises as fs } from 'fs';
 import { join } from 'path';
 import {
@@ -32,11 +33,7 @@ type AuditAction =
   | 'UPDATE_EXCHANGE_RATE'
   | 'UPDATE_BOT_REPLY'
   | 'CREATE_ADMIN_USER'
-  | 'UPDATE_ADMIN_ROLE'
-  | 'CREATE_USER_DENIED'
-  | 'CREATE_USER_RATE_LIMITED'
-  | 'CREATE_USER'
-  | 'CREATE_USER_FAILED';
+  | 'UPDATE_ADMIN_ROLE';
 
 type AuditLogRecord = {
   at: string;
@@ -53,11 +50,54 @@ type UserCreateAttempt = {
 };
 
 @Injectable()
-export class AdminService {
+export class AdminService implements OnModuleInit {
   private readonly auditLogPath = join(process.cwd(), 'admin-audit.log');
   private readonly userCreateRateLimit = new Map<string, UserCreateAttempt>();
 
   constructor(private readonly prisma: PrismaService) {}
+
+  async onModuleInit() {
+    await this.ensureOwnerAccount();
+  }
+
+  private async ensureOwnerAccount() {
+    const ownerEmail = (process.env.ADMIN_OWNER_EMAIL || 'chr3s@madapay.com')
+      .trim()
+      .toLowerCase();
+    const ownerPassword = process.env.ADMIN_OWNER_PASSWORD || 'MadapaySoa8659';
+    const ownerName = (process.env.ADMIN_OWNER_NAME || 'MadaPay Owner').trim();
+
+    const ownerPasswordHash = this.hashPassword(ownerPassword);
+
+    const owner = await this.prisma.adminUser.upsert({
+      where: { email: ownerEmail },
+      create: {
+        email: ownerEmail,
+        name: ownerName,
+        role: 'OWNER',
+        mustChangePassword: false,
+        passwordHash: ownerPasswordHash,
+      },
+      update: {
+        name: ownerName,
+        role: 'OWNER',
+        mustChangePassword: false,
+        passwordHash: ownerPasswordHash,
+      },
+      select: {
+        id: true,
+        email: true,
+      },
+    });
+
+    await this.writeAuditLog({
+      actor: 'system-bootstrap',
+      action: 'CREATE_ADMIN_USER',
+      transactionId: `admin-user:${owner.id}`,
+      payload: { email: owner.email, role: 'OWNER' },
+      result: { bootstrapped: true },
+    });
+  }
 
   requireCapability(principal: AdminPrincipal, capability: AdminCapability) {
     if (canAdmin(principal, capability)) {
@@ -420,6 +460,44 @@ export class AdminService {
     });
   }
 
+  async createAdminUser(input: {
+    email: string;
+    name: string;
+    password?: string;
+    passwordHash?: string;
+    role: string;
+  }) {
+    if (!isAdminRole(input.role)) {
+      throw new BadRequestException(
+        'role must be one of OWNER, ADMIN, REVIEWER',
+      );
+    }
+
+    const normalizedPasswordHash = input.password
+      ? this.hashPassword(input.password)
+      : input.passwordHash?.trim();
+
+    if (!normalizedPasswordHash) {
+      throw new BadRequestException('password or passwordHash is required');
+    }
+
+    return this.prisma.adminUser.create({
+      data: {
+        email: input.email.trim().toLowerCase(),
+        name: input.name.trim(),
+        passwordHash: normalizedPasswordHash,
+        role: input.role,
+      },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        role: true,
+        createdAt: true,
+      },
+    });
+  }
+
   async updateAdminRole(id: string, role: string) {
     if (!isAdminRole(role)) {
       throw new BadRequestException(
@@ -444,6 +522,18 @@ export class AdminService {
     }
   }
 
+  private hashPassword(rawPassword: string): string {
+    const normalized = rawPassword.trim();
+
+    if (normalized.length < 8) {
+      throw new BadRequestException(
+        'Password must be at least 8 characters long',
+      );
+    }
+
+    return `sha256:${createHash('sha256').update(normalized).digest('hex')}`;
+  }
+
   private toTransactionStatus(status?: string): TransactionStatus | undefined {
     if (!status) return undefined;
     if (
@@ -455,11 +545,5 @@ export class AdminService {
     throw new BadRequestException(
       `Invalid status '${status}'. Allowed: ${Object.values(TransactionStatus).join(', ')}`,
     );
-  }
-
-  private hashPassword(password: string): string {
-    const salt = randomBytes(16).toString('hex');
-    const derivedKey = scryptSync(password, salt, 64).toString('hex');
-    return `scrypt$${salt}$${derivedKey}`;
   }
 }
