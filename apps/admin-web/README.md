@@ -20,6 +20,12 @@ Set these in a secure secret manager or deployment environment (never hardcode):
 ### Bootstrap flow
 
 1. Run DB migrations so the `Setting` table and admin-role fields exist.
+
+```bash
+pnpm --filter bot-api run prisma:migrate:deploy
+```
+
+> Run this command from the repository root (`/workspace/MadaPay-Soa`) in local/dev, or as a deploy step in your hosting platform.
 2. Execute the one-time bootstrap script from `apps/bot-api`:
 
 ```bash
@@ -36,25 +42,19 @@ pnpm --filter bot-api run bootstrap:owner
 - If `bootstrapComplete` is already `true`, the script exits without creating a second owner.
 - If an `OWNER` already exists, the script fails and refuses to create another bootstrap owner.
 
-### Railway migration recovery (P3009)
+### Deploy warning: `AdminUser.mustChangePassword column is missing`
 
-If Railway reports:
-- `P3009 migrate found failed migrations`, and
-- failed migration `20260326110000_add_admin_bootstrap_controls`,
+If your deploy logs show:
 
-run the safe migration command from `apps/bot-api`:
+`AdminUser.mustChangePassword column is missing. ... Run pending Prisma migrations.`
+
+it means your DB schema is behind the code. Run:
 
 ```bash
-pnpm --filter bot-api run prisma:migrate:deploy:railway-safe
+pnpm --filter bot-api run prisma:migrate:deploy
 ```
 
-What this does:
-1. Marks that specific failed migration record as rolled back (if it exists).
-2. Runs `prisma migrate deploy` again.
-
-This is intended for recovery from a previously failed deploy state on Railway where Prisma blocks new migrations until the failed one is resolved.
-
-`apps/bot-api` also runs the same resolve step during `prebuild` (non-blocking) to auto-heal this specific failed migration state in CI/deploy pipelines.
+This applies pending migrations from `packages/database/prisma/migrations` to your production database.
 
 ## Local development
 
