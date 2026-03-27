@@ -17,18 +17,23 @@ export async function POST(request: Request) {
   const identifier = body.identifier?.trim() || '';
   const password = body.password || '';
 
-  const admin = getAdminCredentials();
-  const isIdentifierValid =
-    identifier === admin.username || (!!admin.email && identifier.toLowerCase() === admin.email.toLowerCase());
+  const adminCredentials = getAdminCredentials();
+  const matchedCredential = adminCredentials.find((credential) => {
+    const isIdentifierValid =
+      identifier === credential.username ||
+      (!!credential.email && identifier.toLowerCase() === credential.email.toLowerCase());
 
-  if (!isIdentifierValid || password !== admin.password) {
+    return isIdentifierValid && password === credential.password;
+  });
+
+  if (!matchedCredential) {
     return NextResponse.json({ message: 'Invalid credentials.' }, { status: 401 });
   }
 
   const response = NextResponse.json({ ok: true });
   response.cookies.set({
     name: SESSION_COOKIE_NAME,
-    value: createSessionToken(admin.username),
+    value: createSessionToken(matchedCredential.email || matchedCredential.username),
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
