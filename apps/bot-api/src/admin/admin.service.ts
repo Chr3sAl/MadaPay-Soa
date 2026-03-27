@@ -80,13 +80,11 @@ export class AdminService implements OnModuleInit {
         email: ownerEmail,
         name: ownerName,
         role: 'OWNER',
-        mustChangePassword: false,
         passwordHash: ownerPasswordHash,
       },
       update: {
         name: ownerName,
         role: 'OWNER',
-        mustChangePassword: false,
         passwordHash: ownerPasswordHash,
       },
       select: {
