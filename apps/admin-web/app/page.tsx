@@ -945,6 +945,22 @@ export default function HomePage() {
                 >
                   {loading ? "Refreshing..." : "Refresh"}
                 </button>
+                <a
+                  href="/logout"
+                  style={{
+                    borderRadius: 999,
+                    border: "1px solid #cbd5e1",
+                    padding: "8px 14px",
+                    fontWeight: 700,
+                    color: "#334155",
+                    textDecoration: "none",
+                    background: "#fff",
+                    display: "inline-flex",
+                    alignItems: "center",
+                  }}
+                >
+                  Logout
+                </a>
               </div>
             </header>
 
