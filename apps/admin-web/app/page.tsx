@@ -94,10 +94,8 @@ type BotReplyKey =
   | "final_success"
   | "final_failed";
 
-const API_BASE = process.env.NEXT_PUBLIC_BOT_API_URL || "http://localhost:3000";
-const ADMIN_API_TOKEN = process.env.NEXT_PUBLIC_ADMIN_API_TOKEN || "";
+const API_BASE = "/api/admin";
 const ADMIN_USER = process.env.NEXT_PUBLIC_ADMIN_USER || "local-admin";
-const ADMIN_ROLE = process.env.NEXT_PUBLIC_ADMIN_ROLE || "REVIEWER";
 
 const RESOLVABLE_STATUSES = new Set([
   "READY_FOR_HANDOFF",
@@ -279,22 +277,9 @@ export default function HomePage() {
     return p.toString();
   }, [status]);
 
-  const authHeaders = useMemo(
-    () =>
-      ADMIN_API_TOKEN
-        ? {
-            Authorization: `Bearer ${ADMIN_API_TOKEN}`,
-            "x-admin-user": ADMIN_USER,
-            "x-admin-role": ADMIN_ROLE,
-          }
-        : undefined,
-    [],
-  );
-
   const loadTransactions = useCallback(async () => {
-    const res = await fetch(`${API_BASE}/admin/transactions?${query}`, {
+    const res = await fetch(`${API_BASE}/transactions?${query}`, {
       cache: "no-store",
-      headers: authHeaders,
     });
 
     if (!res.ok) {
@@ -308,9 +293,8 @@ export default function HomePage() {
   }, [query]);
 
   const loadAuditLogs = useCallback(async () => {
-    const res = await fetch(`${API_BASE}/admin/audit-logs?limit=20`, {
+    const res = await fetch(`${API_BASE}/audit-logs?limit=20`, {
       cache: "no-store",
-      headers: authHeaders,
     });
 
     if (!res.ok) {
@@ -324,9 +308,8 @@ export default function HomePage() {
   }, []);
 
   const loadExchangeRate = useCallback(async () => {
-    const res = await fetch(`${API_BASE}/admin/exchange-rate`, {
+    const res = await fetch(`${API_BASE}/exchange-rate`, {
       cache: "no-store",
-      headers: authHeaders,
     });
 
     if (!res.ok) {
@@ -346,9 +329,8 @@ export default function HomePage() {
   }, []);
 
   const loadBotReplyTemplates = useCallback(async () => {
-    const res = await fetch(`${API_BASE}/admin/bot-replies/${botReplyKey}`, {
+    const res = await fetch(`${API_BASE}/bot-replies/${botReplyKey}`, {
       cache: "no-store",
-      headers: authHeaders,
     });
 
     if (!res.ok) {
@@ -367,9 +349,8 @@ export default function HomePage() {
   }, [botReplyKey]);
 
   const loadAdminUsers = useCallback(async () => {
-    const res = await fetch(`${API_BASE}/admin/users`, {
+    const res = await fetch(`${API_BASE}/users`, {
       cache: "no-store",
-      headers: authHeaders,
     });
 
     if (!res.ok) {
@@ -380,7 +361,7 @@ export default function HomePage() {
 
     const data: AdminUser[] = await res.json();
     setAdminUsers(data || []);
-  }, [authHeaders]);
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -420,11 +401,9 @@ export default function HomePage() {
 
   useEffect(() => {
     const markSession = async () => {
-      if (!authHeaders) return;
       try {
-        await fetch(`${API_BASE}/admin/auth/login`, {
+        await fetch(`${API_BASE}/auth/login`, {
           method: "POST",
-          headers: authHeaders,
           cache: "no-store",
         });
       } catch {
@@ -435,14 +414,12 @@ export default function HomePage() {
     void markSession();
 
     return () => {
-      if (!authHeaders) return;
-      void fetch(`${API_BASE}/admin/auth/logout`, {
+      void fetch(`${API_BASE}/auth/logout`, {
         method: "POST",
-        headers: authHeaders,
         keepalive: true,
       });
     };
-  }, [authHeaders]);
+  }, []);
 
   useEffect(() => {
     load();
@@ -482,12 +459,11 @@ export default function HomePage() {
       }
 
       const res = await fetch(
-        `${API_BASE}/admin/transactions/${tx.id}/resolve`,
+        `${API_BASE}/transactions/${tx.id}/resolve`,
         {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            ...(authHeaders || {}),
           },
           body: JSON.stringify(body),
         },
@@ -632,11 +608,10 @@ export default function HomePage() {
     setError(null);
 
     try {
-      const res = await fetch(`${API_BASE}/admin/exchange-rate`, {
+      const res = await fetch(`${API_BASE}/exchange-rate`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(authHeaders || {}),
         },
         body: JSON.stringify({ rate: next }),
       });
@@ -673,11 +648,10 @@ export default function HomePage() {
     setError(null);
 
     try {
-      const res = await fetch(`${API_BASE}/admin/bot-replies/${botReplyKey}`, {
+      const res = await fetch(`${API_BASE}/bot-replies/${botReplyKey}`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(authHeaders || {}),
         },
         body: JSON.stringify(botReplyTemplates),
       });
@@ -713,11 +687,10 @@ export default function HomePage() {
     setAdminUserMessage(null);
 
     try {
-      const res = await fetch(`${API_BASE}/admin/users`, {
+      const res = await fetch(`${API_BASE}/users`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(authHeaders || {}),
         },
         body: JSON.stringify({
           name: newAdminName.trim(),
@@ -752,11 +725,10 @@ export default function HomePage() {
     role: "OWNER" | "ADMIN" | "REVIEWER",
   ) {
     try {
-      const res = await fetch(`${API_BASE}/admin/users/${id}/role`, {
+      const res = await fetch(`${API_BASE}/users/${id}/role`, {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
-          ...(authHeaders || {}),
         },
         body: JSON.stringify({ role }),
       });
@@ -904,7 +876,7 @@ export default function HomePage() {
             >
               <div>
                 <div style={{ fontSize: isMobile ? 22 : 28, fontWeight: 800 }}>
-                  Hello, {ADMIN_USER} ({ADMIN_ROLE})
+                  Hello, {ADMIN_USER}
                 </div>
                 <div style={{ color: "#64748b", fontSize: 13 }}>
                   Review transactions, resolve statuses and monitor audit logs
