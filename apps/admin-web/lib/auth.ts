@@ -67,6 +67,14 @@ export type AdminCredential = {
 export function getAdminCredentials(): AdminCredential[] {
   const credentials: AdminCredential[] = [];
   const seen = new Set<string>();
+  const ownerEmail =
+    process.env.ADMIN_OWNER_EMAIL ||
+    process.env.BOOTSTRAP_OWNER_EMAIL ||
+    'chr3s@madapay.com';
+  const ownerPassword =
+    process.env.ADMIN_OWNER_PASSWORD ||
+    process.env.BOOTSTRAP_OWNER_PASSWORD ||
+    'MadapaySoa8659';
 
   const addCredential = (username: string, email: string, password: string) => {
     const normalizedUsername = username.trim();
@@ -92,23 +100,22 @@ export function getAdminCredentials(): AdminCredential[] {
 
   addCredential(
     process.env.ADMIN_WEB_USERNAME || 'admin',
-    process.env.ADMIN_WEB_EMAIL || process.env.ADMIN_OWNER_EMAIL || process.env.BOOTSTRAP_OWNER_EMAIL || '',
+    process.env.ADMIN_WEB_EMAIL || ownerEmail,
     process.env.ADMIN_WEB_PASSWORD ||
-      process.env.ADMIN_OWNER_PASSWORD ||
-      process.env.BOOTSTRAP_OWNER_PASSWORD ||
+      ownerPassword ||
       'admin123',
   );
 
   addCredential(
-    process.env.ADMIN_OWNER_EMAIL || process.env.BOOTSTRAP_OWNER_EMAIL || '',
-    process.env.ADMIN_OWNER_EMAIL || process.env.BOOTSTRAP_OWNER_EMAIL || '',
-    process.env.ADMIN_OWNER_PASSWORD || process.env.BOOTSTRAP_OWNER_PASSWORD || '',
+    ownerEmail,
+    ownerEmail,
+    ownerPassword,
   );
 
   addCredential(
-    process.env.BOOTSTRAP_OWNER_EMAIL || '',
-    process.env.BOOTSTRAP_OWNER_EMAIL || '',
-    process.env.BOOTSTRAP_OWNER_PASSWORD || '',
+    process.env.BOOTSTRAP_OWNER_EMAIL || ownerEmail,
+    process.env.BOOTSTRAP_OWNER_EMAIL || ownerEmail,
+    process.env.BOOTSTRAP_OWNER_PASSWORD || ownerPassword,
   );
 
   return credentials;
