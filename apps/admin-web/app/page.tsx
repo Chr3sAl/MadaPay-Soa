@@ -372,7 +372,6 @@ export default function HomePage() {
         loadAuditLogs(),
         loadExchangeRate(),
         loadBotReplyTemplates(),
-        loadAdminUsers(),
       ]);
     } catch (e: unknown) {
       setError(getErrorMessage(e));
@@ -384,7 +383,6 @@ export default function HomePage() {
     loadBotReplyTemplates,
     loadExchangeRate,
     loadTransactions,
-    loadAdminUsers,
   ]);
 
   useEffect(() => {
@@ -424,6 +422,14 @@ export default function HomePage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (activeSection !== "Settings") return;
+
+    void loadAdminUsers().catch((e: unknown) => {
+      setAdminUserMessage(getErrorMessage(e));
+    });
+  }, [activeSection, loadAdminUsers]);
 
   async function resolveTx(tx: Tx, result: "SUCCESS" | "FAILED") {
     if (!RESOLVABLE_STATUSES.has(tx.status)) return;
