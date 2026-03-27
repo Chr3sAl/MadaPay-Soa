@@ -9,7 +9,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { Prisma, TransactionStatus } from '@prisma/client';
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { promises as fs } from 'fs';
 import { join } from 'path';
 import {
@@ -136,17 +136,18 @@ export class AdminService implements OnModuleInit {
     ownerPasswordHash: string;
     hasRoleColumn: boolean;
   }) {
+    const ownerId = randomUUID();
     const query = input.hasRoleColumn
-      ? `INSERT INTO "AdminUser" ("email", "name", "passwordHash", "role")
-         VALUES ($1, $2, $3, $4::"AdminRole")
+      ? `INSERT INTO "AdminUser" ("id", "email", "name", "passwordHash", "role")
+         VALUES ($1, $2, $3, $4, $5::"AdminRole")
          ON CONFLICT ("email")
          DO UPDATE SET
            "name" = EXCLUDED."name",
            "passwordHash" = EXCLUDED."passwordHash",
            "role" = EXCLUDED."role"
          RETURNING "id", "email"`
-      : `INSERT INTO "AdminUser" ("email", "name", "passwordHash")
-         VALUES ($1, $2, $3)
+      : `INSERT INTO "AdminUser" ("id", "email", "name", "passwordHash")
+         VALUES ($1, $2, $3, $4)
          ON CONFLICT ("email")
          DO UPDATE SET
            "name" = EXCLUDED."name",
@@ -154,8 +155,8 @@ export class AdminService implements OnModuleInit {
          RETURNING "id", "email"`;
 
     const params = input.hasRoleColumn
-      ? [input.ownerEmail, input.ownerName, input.ownerPasswordHash, 'OWNER']
-      : [input.ownerEmail, input.ownerName, input.ownerPasswordHash];
+      ? [ownerId, input.ownerEmail, input.ownerName, input.ownerPasswordHash, 'OWNER']
+      : [ownerId, input.ownerEmail, input.ownerName, input.ownerPasswordHash];
 
     const [owner] = await this.prisma.$queryRawUnsafe<
       Array<{ id: string; email: string }>
