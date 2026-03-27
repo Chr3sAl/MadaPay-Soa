@@ -224,11 +224,11 @@ export class AdminController {
   @UseGuards(OwnerSessionGuard)
   @Post('users')
   async createAdminUser(
-    @Body() body: CreateUserDto,
+    @Body() body: CreateAdminUserDto,
     @Headers('x-admin-user') adminUser: string | undefined,
     @Req() req: RequestWithAdminSession,
   ) {
-    if (!isCreateUserDto(body)) {
+    if (!isCreateAdminUserDto(body)) {
       throw new BadRequestException(
         'Invalid body. Required: email(string), name(string), password(string), role(OWNER|ADMIN|OPERATOR).',
       );

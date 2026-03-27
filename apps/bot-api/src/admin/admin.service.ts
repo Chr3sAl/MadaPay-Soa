@@ -7,7 +7,7 @@ import {
   NotFoundException,
   OnModuleInit,
 } from '@nestjs/common';
-import { TransactionStatus } from '@prisma/client';
+import { Prisma, TransactionStatus } from '@prisma/client';
 import { createHash } from 'crypto';
 import { promises as fs } from 'fs';
 import { join } from 'path';
@@ -15,6 +15,7 @@ import {
   canAdmin,
   type AdminCapability,
   type AdminPrincipal,
+  type AdminRole,
   isAdminRole,
 } from '../auth/admin-roles';
 import { PrismaService } from '../db/prisma.service';
@@ -33,7 +34,11 @@ type AuditAction =
   | 'UPDATE_EXCHANGE_RATE'
   | 'UPDATE_BOT_REPLY'
   | 'CREATE_ADMIN_USER'
-  | 'UPDATE_ADMIN_ROLE';
+  | 'UPDATE_ADMIN_ROLE'
+  | 'CREATE_USER_DENIED'
+  | 'CREATE_USER_RATE_LIMITED'
+  | 'CREATE_USER'
+  | 'CREATE_USER_FAILED';
 
 type AuditLogRecord = {
   at: string;
