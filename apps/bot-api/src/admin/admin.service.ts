@@ -4,6 +4,7 @@ import {
   Injectable,
   HttpException,
   HttpStatus,
+  Logger,
   NotFoundException,
   OnModuleInit,
 } from '@nestjs/common';
@@ -56,6 +57,7 @@ type UserCreateAttempt = {
 
 @Injectable()
 export class AdminService implements OnModuleInit {
+  private readonly logger = new Logger(AdminService.name);
   private readonly auditLogPath = join(process.cwd(), 'admin-audit.log');
   private readonly userCreateRateLimit = new Map<string, UserCreateAttempt>();
 
@@ -74,32 +76,102 @@ export class AdminService implements OnModuleInit {
 
     const ownerPasswordHash = this.hashPassword(ownerPassword);
 
-    const owner = await this.prisma.adminUser.upsert({
-      where: { email: ownerEmail },
-      create: {
-        email: ownerEmail,
-        name: ownerName,
-        role: 'OWNER',
-        passwordHash: ownerPasswordHash,
-      },
-      update: {
-        name: ownerName,
-        role: 'OWNER',
-        passwordHash: ownerPasswordHash,
-      },
-      select: {
-        id: true,
-        email: true,
-      },
-    });
+    const adminUserColumns = await this.getAdminUserColumns();
+    const hasRoleColumn = adminUserColumns.has('role');
+    const hasMustChangePasswordColumn =
+      adminUserColumns.has('mustChangePassword');
+
+    const owner =
+      hasRoleColumn && hasMustChangePasswordColumn
+        ? await this.prisma.adminUser.upsert({
+            where: { email: ownerEmail },
+            create: {
+              email: ownerEmail,
+              name: ownerName,
+              role: 'OWNER',
+              passwordHash: ownerPasswordHash,
+            },
+            update: {
+              name: ownerName,
+              role: 'OWNER',
+              passwordHash: ownerPasswordHash,
+            },
+            select: {
+              id: true,
+              email: true,
+            },
+          })
+        : await this.bootstrapOwnerWithLegacyColumns({
+            ownerEmail,
+            ownerName,
+            ownerPasswordHash,
+            hasRoleColumn,
+          });
 
     await this.writeAuditLog({
       actor: 'system-bootstrap',
       action: 'CREATE_ADMIN_USER',
       transactionId: `admin-user:${owner.id}`,
-      payload: { email: owner.email, role: 'OWNER' },
+      payload: {
+        email: owner.email,
+        role: hasRoleColumn ? 'OWNER' : 'UNAVAILABLE',
+      },
       result: { bootstrapped: true },
     });
+  }
+
+  private async getAdminUserColumns() {
+    const rows = (await this.prisma.$queryRaw<
+      Array<{ column_name: string }>
+    >`SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'AdminUser'`) as Array<{
+      column_name: string;
+    }>;
+
+    return new Set(rows.map((row) => row.column_name));
+  }
+
+  private async bootstrapOwnerWithLegacyColumns(input: {
+    ownerEmail: string;
+    ownerName: string;
+    ownerPasswordHash: string;
+    hasRoleColumn: boolean;
+  }) {
+    const query = input.hasRoleColumn
+      ? `INSERT INTO "AdminUser" ("email", "name", "passwordHash", "role")
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT ("email")
+         DO UPDATE SET
+           "name" = EXCLUDED."name",
+           "passwordHash" = EXCLUDED."passwordHash",
+           "role" = EXCLUDED."role"
+         RETURNING "id", "email"`
+      : `INSERT INTO "AdminUser" ("email", "name", "passwordHash")
+         VALUES ($1, $2, $3)
+         ON CONFLICT ("email")
+         DO UPDATE SET
+           "name" = EXCLUDED."name",
+           "passwordHash" = EXCLUDED."passwordHash"
+         RETURNING "id", "email"`;
+
+    const params = input.hasRoleColumn
+      ? [input.ownerEmail, input.ownerName, input.ownerPasswordHash, 'OWNER']
+      : [input.ownerEmail, input.ownerName, input.ownerPasswordHash];
+
+    const [owner] = await this.prisma.$queryRawUnsafe<
+      Array<{ id: string; email: string }>
+    >(query, ...params);
+
+    if (!input.hasRoleColumn) {
+      this.logger.warn(
+        'AdminUser.role column is missing. Owner account created without explicit OWNER role. Run pending Prisma migrations.',
+      );
+    } else {
+      this.logger.warn(
+        'AdminUser.mustChangePassword column is missing. Owner bootstrap used legacy SQL path. Run pending Prisma migrations.',
+      );
+    }
+
+    return owner;
   }
 
   requireCapability(principal: AdminPrincipal, capability: AdminCapability) {
