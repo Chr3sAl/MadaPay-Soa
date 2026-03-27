@@ -230,7 +230,7 @@ export class AdminController {
   ) {
     if (!isCreateAdminUserDto(body)) {
       throw new BadRequestException(
-        'Invalid body. Required: email(string), name(string), password(string), role(OWNER|ADMIN|OPERATOR).',
+        'Invalid body. Required: email(string), name(string), password(string) or passwordHash(string), role(OWNER|ADMIN|REVIEWER).',
       );
     }
 
@@ -274,7 +274,7 @@ export class AdminController {
     }
 
     try {
-      const created = await this.adminService.createAdminUser(body);
+      const created = await this.adminService.createAdminUserAccount(body);
 
       await this.adminService.writeAuditLog({
         actor,
