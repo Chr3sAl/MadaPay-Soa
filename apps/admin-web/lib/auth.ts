@@ -58,12 +58,60 @@ export function verifySessionToken(token: string | undefined): SessionPayload | 
   }
 }
 
-export function getAdminCredentials() {
-  return {
-    username: process.env.ADMIN_WEB_USERNAME || 'admin',
-    email: process.env.ADMIN_WEB_EMAIL || '',
-    password: process.env.ADMIN_WEB_PASSWORD || 'admin123',
+export type AdminCredential = {
+  username: string;
+  email: string;
+  password: string;
+};
+
+export function getAdminCredentials(): AdminCredential[] {
+  const credentials: AdminCredential[] = [];
+  const seen = new Set<string>();
+
+  const addCredential = (username: string, email: string, password: string) => {
+    const normalizedUsername = username.trim();
+    const normalizedEmail = email.trim().toLowerCase();
+    const normalizedPassword = password;
+
+    if (!normalizedUsername || !normalizedPassword) {
+      return;
+    }
+
+    const key = `${normalizedUsername}|${normalizedEmail}|${normalizedPassword}`;
+    if (seen.has(key)) {
+      return;
+    }
+
+    seen.add(key);
+    credentials.push({
+      username: normalizedUsername,
+      email: normalizedEmail,
+      password: normalizedPassword,
+    });
   };
+
+  addCredential(
+    process.env.ADMIN_WEB_USERNAME || 'admin',
+    process.env.ADMIN_WEB_EMAIL || process.env.ADMIN_OWNER_EMAIL || process.env.BOOTSTRAP_OWNER_EMAIL || '',
+    process.env.ADMIN_WEB_PASSWORD ||
+      process.env.ADMIN_OWNER_PASSWORD ||
+      process.env.BOOTSTRAP_OWNER_PASSWORD ||
+      'admin123',
+  );
+
+  addCredential(
+    process.env.ADMIN_OWNER_EMAIL || process.env.BOOTSTRAP_OWNER_EMAIL || '',
+    process.env.ADMIN_OWNER_EMAIL || process.env.BOOTSTRAP_OWNER_EMAIL || '',
+    process.env.ADMIN_OWNER_PASSWORD || process.env.BOOTSTRAP_OWNER_PASSWORD || '',
+  );
+
+  addCredential(
+    process.env.BOOTSTRAP_OWNER_EMAIL || '',
+    process.env.BOOTSTRAP_OWNER_EMAIL || '',
+    process.env.BOOTSTRAP_OWNER_PASSWORD || '',
+  );
+
+  return credentials;
 }
 
 export function getSessionMaxAgeSeconds(): number {
