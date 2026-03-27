@@ -138,7 +138,7 @@ export class AdminService implements OnModuleInit {
   }) {
     const query = input.hasRoleColumn
       ? `INSERT INTO "AdminUser" ("email", "name", "passwordHash", "role")
-         VALUES ($1, $2, $3, $4)
+         VALUES ($1, $2, $3, $4::"AdminRole")
          ON CONFLICT ("email")
          DO UPDATE SET
            "name" = EXCLUDED."name",
