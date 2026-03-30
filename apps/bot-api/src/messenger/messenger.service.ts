@@ -35,25 +35,41 @@ export class MessengerService {
     }
 
     for (const entry of body.entry || []) {
-      for (const event of entry.messaging || []) {
-        const senderId = event.sender?.id;
-        const text = event.message?.text?.trim();
-        const quickReplyPayload = event.message?.quick_reply?.payload?.trim();
-        const attachments = event.message?.attachments || [];
+      const liveEvents = Array.isArray(entry.messaging) ? entry.messaging : [];
+      const standbyEvents = Array.isArray(entry.standby) ? entry.standby : [];
 
-        if (!senderId) continue;
-        if (text || quickReplyPayload) {
-          await this.handleIncomingText(senderId, quickReplyPayload || text);
-          continue;
-        }
+      for (const event of liveEvents) {
+        await this.handleMessengerEvent(event, false);
+      }
 
-        if (attachments.length > 0) {
-          await this.handleIncomingAttachments(senderId, attachments);
-        }
+      for (const event of standbyEvents) {
+        await this.handleMessengerEvent(event, true);
       }
     }
 
     return { status: 'EVENT_RECEIVED' };
+  }
+
+  private async handleMessengerEvent(event: any, isStandbyEvent: boolean) {
+    const senderId = event.sender?.id;
+    const text = event.message?.text?.trim();
+    const quickReplyPayload = event.message?.quick_reply?.payload?.trim();
+    const attachments = event.message?.attachments || [];
+
+    if (!senderId) return;
+
+    if (isStandbyEvent) {
+      await this.takeThreadControl(senderId, 'resume_bot_after_agent_done');
+    }
+
+    if (text || quickReplyPayload) {
+      await this.handleIncomingText(senderId, quickReplyPayload || text);
+      return;
+    }
+
+    if (attachments.length > 0) {
+      await this.handleIncomingAttachments(senderId, attachments);
+    }
   }
 
   private async handleIncomingText(senderId: string, text: string) {
@@ -832,6 +848,30 @@ EN - English`,
         qrImageUrl: null,
       },
     });
+  }
+
+  private async takeThreadControl(
+    recipientId: string,
+    metadata = 'resume_bot',
+  ) {
+    const token = process.env.META_PAGE_ACCESS_TOKEN;
+    if (!token) return;
+
+    try {
+      await fetch(
+        `https://graph.facebook.com/v23.0/me/take_thread_control?access_token=${token}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            recipient: { id: recipientId },
+            metadata,
+          }),
+        },
+      );
+    } catch (error) {
+      console.error('Failed to take thread control:', error);
+    }
   }
 
   private async handoffToHumanAgent(recipientId: string, transferId?: string) {
