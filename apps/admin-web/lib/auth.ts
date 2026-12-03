@@ -8,7 +8,11 @@ export type SessionPayload = {
 };
 
 function getSessionSecret(): string {
-  return process.env.AUTH_SESSION_SECRET || 'dev-only-session-secret-change-me';
+  const secret = process.env.AUTH_SESSION_SECRET?.trim();
+  if (!secret || secret.length < 32) {
+    throw new Error('AUTH_SESSION_SECRET must be set to a random value of at least 32 characters.');
+  }
+  return secret;
 }
 
 function toBase64Url(value: string): string {
@@ -39,14 +43,14 @@ export function verifySessionToken(token: string | undefined): SessionPayload | 
   const [payload, signature] = token.split('.');
   if (!payload || !signature) return null;
 
-  const expected = sign(payload);
-  const actualBuffer = Buffer.from(signature);
-  const expectedBuffer = Buffer.from(expected);
-
-  if (actualBuffer.length !== expectedBuffer.length) return null;
-  if (!timingSafeEqual(actualBuffer, expectedBuffer)) return null;
-
   try {
+    const expected = sign(payload);
+    const actualBuffer = Buffer.from(signature);
+    const expectedBuffer = Buffer.from(expected);
+
+    if (actualBuffer.length !== expectedBuffer.length) return null;
+    if (!timingSafeEqual(actualBuffer, expectedBuffer)) return null;
+
     const decoded = JSON.parse(fromBase64Url(payload)) as SessionPayload;
     if (!decoded.exp || decoded.exp <= Math.floor(Date.now() / 1000)) {
       return null;
@@ -64,61 +68,29 @@ export type AdminCredential = {
   password: string;
 };
 
+/**
+ * Credentials must be configured in the hosting provider.
+ * There are deliberately no built-in usernames or passwords.
+ */
 export function getAdminCredentials(): AdminCredential[] {
-  const credentials: AdminCredential[] = [];
-  const seen = new Set<string>();
-  const ownerEmail =
+  const email = (
+    process.env.ADMIN_WEB_EMAIL ||
     process.env.ADMIN_OWNER_EMAIL ||
     process.env.BOOTSTRAP_OWNER_EMAIL ||
-    'chr3s@madapay.com';
-  const ownerPassword =
+    ''
+  ).trim().toLowerCase();
+  const password =
+    process.env.ADMIN_WEB_PASSWORD ||
     process.env.ADMIN_OWNER_PASSWORD ||
     process.env.BOOTSTRAP_OWNER_PASSWORD ||
-    'MadapaySoa8659';
+    '';
+  const username = (process.env.ADMIN_WEB_USERNAME || email).trim();
 
-  const addCredential = (username: string, email: string, password: string) => {
-    const normalizedUsername = username.trim();
-    const normalizedEmail = email.trim().toLowerCase();
-    const normalizedPassword = password;
+  if (!email || !password || !username) {
+    return [];
+  }
 
-    if (!normalizedUsername || !normalizedPassword) {
-      return;
-    }
-
-    const key = `${normalizedUsername}|${normalizedEmail}|${normalizedPassword}`;
-    if (seen.has(key)) {
-      return;
-    }
-
-    seen.add(key);
-    credentials.push({
-      username: normalizedUsername,
-      email: normalizedEmail,
-      password: normalizedPassword,
-    });
-  };
-
-  addCredential(
-    process.env.ADMIN_WEB_USERNAME || 'admin',
-    process.env.ADMIN_WEB_EMAIL || ownerEmail,
-    process.env.ADMIN_WEB_PASSWORD ||
-      ownerPassword ||
-      'admin123',
-  );
-
-  addCredential(
-    ownerEmail,
-    ownerEmail,
-    ownerPassword,
-  );
-
-  addCredential(
-    process.env.BOOTSTRAP_OWNER_EMAIL || ownerEmail,
-    process.env.BOOTSTRAP_OWNER_EMAIL || ownerEmail,
-    process.env.BOOTSTRAP_OWNER_PASSWORD || ownerPassword,
-  );
-
-  return credentials;
+  return [{ username, email, password }];
 }
 
 export function getSessionMaxAgeSeconds(): number {
