@@ -4,9 +4,6 @@
     "buildCommand": "pnpm --filter bot-api build"
   },
   "deploy": {
-    "preDeployCommand": [
-      "pnpm --filter bot-api prisma:migrate:deploy"
-    ],
     "startCommand": "pnpm --filter bot-api start:prod",
     "healthcheckPath": "/health",
     "healthcheckTimeout": 300,
