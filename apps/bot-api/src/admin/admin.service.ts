@@ -68,11 +68,15 @@ export class AdminService implements OnModuleInit {
   }
 
   private async ensureOwnerAccount() {
-    const ownerEmail = (process.env.ADMIN_OWNER_EMAIL || 'chr3s@madapay.com')
-      .trim()
-      .toLowerCase();
-    const ownerPassword = process.env.ADMIN_OWNER_PASSWORD || 'MadapaySoa8659';
-    const ownerName = (process.env.ADMIN_OWNER_NAME || 'MadaPay Owner').trim();
+    const ownerEmail = process.env.ADMIN_OWNER_EMAIL?.trim().toLowerCase();
+    const ownerPassword = process.env.ADMIN_OWNER_PASSWORD;
+    const ownerName = process.env.ADMIN_OWNER_NAME?.trim() || 'MadaPay Owner';
+
+    if (!ownerEmail || !ownerPassword) {
+      throw new Error(
+        'ADMIN_OWNER_EMAIL and ADMIN_OWNER_PASSWORD must be configured; refusing to create an owner with default credentials.',
+      );
+    }
 
     const ownerPasswordHash = this.hashPassword(ownerPassword);
 
