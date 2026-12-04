@@ -20,7 +20,7 @@ export class MessengerService {
   ) {}
 
   verifyWebhook(mode: string, token: string, challenge: string) {
-    const verifyToken = process.env.META_VERIFY_TOKEN || 'madapay_verify';
+    const verifyToken = process.env.META_VERIFY_TOKEN?.trim();
 
     if (mode === 'subscribe' && token === verifyToken) {
       return challenge;
@@ -850,53 +850,89 @@ EN - English`,
     });
   }
 
+  private getMetaPageAccessToken(): string {
+    const token = process.env.META_PAGE_ACCESS_TOKEN?.trim();
+    if (!token) {
+      throw new Error('META_PAGE_ACCESS_TOKEN is not configured.');
+    }
+    return token;
+  }
+
+  private async postMetaRequest(
+    endpoint: string,
+    payload: Record<string, unknown>,
+  ): Promise<any> {
+    const token = this.getMetaPageAccessToken();
+    const url = new URL(`https://graph.facebook.com/v23.0/${endpoint}`);
+    url.searchParams.set('access_token', token);
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(15000),
+    });
+
+    const responseText = await response.text();
+    let responseBody: any = null;
+    try {
+      responseBody = responseText ? JSON.parse(responseText) : null;
+    } catch {
+      responseBody = null;
+    }
+
+    if (!response.ok) {
+      const metaError = responseBody?.error;
+      console.error('Meta Graph API request failed', {
+        endpoint,
+        status: response.status,
+        errorCode: metaError?.code,
+        errorSubcode: metaError?.error_subcode,
+        message: metaError?.message || responseText.slice(0, 500),
+      });
+      throw new Error(`Meta Graph API request failed: ${endpoint} returned HTTP ${response.status}.`);
+    }
+
+    return responseBody;
+  }
+
   private async takeThreadControl(
     recipientId: string,
     metadata = 'resume_bot',
   ) {
-    const token = process.env.META_PAGE_ACCESS_TOKEN;
-    if (!token) return;
-
     try {
-      await fetch(
-        `https://graph.facebook.com/v23.0/me/take_thread_control?access_token=${token}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            recipient: { id: recipientId },
-            metadata,
-          }),
-        },
-      );
+      await this.postMetaRequest('me/take_thread_control', {
+        recipient: { id: recipientId },
+        metadata,
+      });
     } catch (error) {
-      console.error('Failed to take thread control:', error);
+      console.error('Failed to take Messenger thread control:', error);
     }
   }
 
   private async handoffToHumanAgent(recipientId: string, transferId?: string) {
-    const token = process.env.META_PAGE_ACCESS_TOKEN;
     const targetAppId = process.env.META_SECONDARY_RECEIVER_APP_ID;
+    if (!targetAppId) {
+      console.warn('META_SECONDARY_RECEIVER_APP_ID is not configured; skipping human handoff.');
+      return;
+    }
 
-    if (!token || !targetAppId) return;
+    const parsedTargetAppId = Number(targetAppId);
+    if (!Number.isSafeInteger(parsedTargetAppId) || parsedTargetAppId <= 0) {
+      console.error('META_SECONDARY_RECEIVER_APP_ID must be a valid positive integer.');
+      return;
+    }
 
     try {
-      await fetch(
-        `https://graph.facebook.com/v23.0/me/pass_thread_control?access_token=${token}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            recipient: { id: recipientId },
-            target_app_id: Number(targetAppId),
-            metadata: transferId
-              ? `handoff_after_transfer_id:${transferId}`
-              : 'handoff_after_transfer_id',
-          }),
-        },
-      );
+      await this.postMetaRequest('me/pass_thread_control', {
+        recipient: { id: recipientId },
+        target_app_id: parsedTargetAppId,
+        metadata: transferId
+          ? `handoff_after_transfer_id:${transferId}`
+          : 'handoff_after_transfer_id',
+      });
     } catch (error) {
-      console.error('Failed to handoff thread control:', error);
+      console.error('Failed to hand off Messenger thread:', error);
     }
   }
 
@@ -909,28 +945,13 @@ EN - English`,
       payload: string;
     }>,
   ) {
-    const token = process.env.META_PAGE_ACCESS_TOKEN;
-
-    if (!token) return;
-
-    try {
-      await fetch(
-        `https://graph.facebook.com/v23.0/me/messages?access_token=${token}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            recipient: { id: recipientId },
-            message: {
-              text,
-              ...(quickReplies ? { quick_replies: quickReplies } : {}),
-            },
-          }),
-        },
-      );
-    } catch (error) {
-      console.error('Failed to send message:', error);
-    }
+    await this.postMetaRequest('me/messages', {
+      recipient: { id: recipientId },
+      message: {
+        text,
+        ...(quickReplies ? { quick_replies: quickReplies } : {}),
+      },
+    });
   }
 
   private async getReplyTemplate(
