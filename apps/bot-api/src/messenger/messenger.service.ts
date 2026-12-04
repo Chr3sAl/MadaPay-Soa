@@ -51,6 +51,9 @@ export class MessengerService {
   }
 
   private async handleMessengerEvent(event: any, isStandbyEvent: boolean) {
+    // Meta can send echoes of messages created by this Page; never treat them as user input.
+    if (event.message?.is_echo) return;
+
     const senderId = event.sender?.id;
     const text = event.message?.text?.trim();
     const quickReplyPayload = event.message?.quick_reply?.payload?.trim();
