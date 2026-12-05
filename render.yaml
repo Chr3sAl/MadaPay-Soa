@@ -8,7 +8,7 @@ services:
     buildCommand: corepack enable && corepack prepare pnpm@9.15.9 --activate && pnpm install --frozen-lockfile && pnpm --filter bot-api build
     startCommand: pnpm --filter bot-api prisma:migrate:deploy && pnpm --filter bot-api start:prod
     healthCheckPath: /health
-    autoDeploy: true
+    autoDeployTrigger: commit
     envVars:
       - key: NODE_VERSION
         value: 22
