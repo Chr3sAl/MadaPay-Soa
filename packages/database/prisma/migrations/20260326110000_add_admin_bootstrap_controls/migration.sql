@@ -1,15 +1,32 @@
--- Ensure enum exists (and includes expected values)
-DO $$
+-- Ensure AdminUserRole enum type exists
+DO $
 BEGIN
-    CREATE TYPE "AdminUserRole" AS ENUM ('OWNER', 'ADMIN', 'OPERATOR');
-EXCEPTION
-    WHEN duplicate_object THEN
-        NULL;
-END $$;
+    IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'AdminUserRole') THEN
+        CREATE TYPE "AdminUserRole" AS ENUM ('OWNER', 'ADMIN', 'OPERATOR');
+    END IF;
+END $;
 
-ALTER TYPE "AdminUserRole" ADD VALUE IF NOT EXISTS 'OWNER';
-ALTER TYPE "AdminUserRole" ADD VALUE IF NOT EXISTS 'ADMIN';
-ALTER TYPE "AdminUserRole" ADD VALUE IF NOT EXISTS 'OPERATOR';
+-- Safely add each enum value only if it is not already present
+DO $
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_enum e JOIN pg_type t ON e.enumtypid = t.oid WHERE t.typname = 'AdminUserRole' AND e.enumlabel = 'OWNER') THEN
+        ALTER TYPE "AdminUserRole" ADD VALUE 'OWNER';
+    END IF;
+END $;
+
+DO $
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_enum e JOIN pg_type t ON e.enumtypid = t.oid WHERE t.typname = 'AdminUserRole' AND e.enumlabel = 'ADMIN') THEN
+        ALTER TYPE "AdminUserRole" ADD VALUE 'ADMIN';
+    END IF;
+END $;
+
+DO $
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_enum e JOIN pg_type t ON e.enumtypid = t.oid WHERE t.typname = 'AdminUserRole' AND e.enumlabel = 'OPERATOR') THEN
+        ALTER TYPE "AdminUserRole" ADD VALUE 'OPERATOR';
+    END IF;
+END $;
 
 -- Ensure role/mustChangePassword columns exist
 ALTER TABLE "AdminUser"
