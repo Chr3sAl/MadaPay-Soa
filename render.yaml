@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: madapay-bot-api
+    runtime: node
+    plan: free
+    region: singapore
+    branch: recovery/messenger-webhook-reliability
+    buildCommand: corepack enable && corepack prepare pnpm@9.15.9 --activate && pnpm install --frozen-lockfile && pnpm --filter bot-api build
+    startCommand: corepack enable && corepack prepare pnpm@9.15.9 --activate && pnpm --filter bot-api prisma:migrate:deploy && pnpm --filter bot-api start:prod
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: DATABASE_URL
+        sync: false
+      - key: META_VERIFY_TOKEN
+        sync: false
+      - key: META_PAGE_ACCESS_TOKEN
+        sync: false
+      - key: ADMIN_API_TOKEN
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: DEFAULT_QUOTE_EXPIRY_MINUTES
+        value: "30"
