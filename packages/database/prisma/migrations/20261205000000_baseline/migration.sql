@@ -76,7 +76,6 @@ CREATE TABLE "Transaction" (
   "updatedAt" TIMESTAMP(3) NOT NULL,
   CONSTRAINT "Transaction_pkey" PRIMARY KEY ("id")
 );
-CREATE INDEX "Transaction_customerId_idx" ON "Transaction"("customerId");
 ALTER TABLE "Transaction"
   ADD CONSTRAINT "Transaction_customerId_fkey"
   FOREIGN KEY ("customerId") REFERENCES "Customer"("id")
